@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ESTADO_BRIEF } from "@/components/briefs/estado-brief";
+import { CompartirBrief } from "@/components/briefs/compartir-brief";
 import { FileText } from "lucide-react";
 
 export const metadata = { title: "Briefs recibidos" };
@@ -22,17 +23,22 @@ export const metadata = { title: "Briefs recibidos" };
 export default function BriefsPage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Briefs recibidos</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Formularios enviados por clientes desde{" "}
-          <Link href="/brief" className="text-blue-600 hover:underline">
-            /brief
-          </Link>
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Briefs recibidos</h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Formularios enviados por clientes desde{" "}
+            <Link href="/brief" className="text-blue-600 hover:underline">
+              /brief
+            </Link>
+          </p>
+        </div>
+        <CompartirBrief />
       </div>
 
-      <Suspense fallback={<p className="text-sm text-gray-500">Cargando briefs…</p>}>
+      <Suspense
+        fallback={<p className="text-sm text-gray-500">Cargando briefs…</p>}
+      >
         <ListaBriefs />
       </Suspense>
     </div>
@@ -66,7 +72,9 @@ async function ListaBriefs() {
         {briefs.length === 0 ? (
           <div className="py-12 text-center">
             <FileText className="mx-auto h-10 w-10 text-gray-300" />
-            <p className="mt-3 text-gray-500">Aún no se ha recibido ningún brief.</p>
+            <p className="mt-3 text-gray-500">
+              Aún no se ha recibido ningún brief.
+            </p>
             <p className="mt-1 text-sm text-gray-400">
               Comparte el enlace <strong>/brief</strong> con tus clientes.
             </p>
@@ -89,7 +97,10 @@ async function ListaBriefs() {
                 return (
                   <TableRow key={b.id} className="cursor-pointer">
                     <TableCell className="font-medium">
-                      <Link href={`/briefs/${b.id}`} className="hover:underline">
+                      <Link
+                        href={`/briefs/${b.id}`}
+                        className="hover:underline"
+                      >
                         {b.nombreCampana}
                       </Link>
                     </TableCell>
