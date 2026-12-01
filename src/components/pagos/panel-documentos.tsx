@@ -111,6 +111,12 @@ export function PanelDocumentos({
       if (archivo) correr(clave, async () => alElegir(await subirArchivo(archivo)));
     };
 
+  // El archivo se borra del servidor, no solo de la lista: se pregunta.
+  const quitar = (clave: string, nombre: string, accion: () => Promise<PagoVista>) => {
+    if (!window.confirm(`¿Quitar «${nombre}»? El archivo se borra y no se puede recuperar.`)) return;
+    correr(clave, accion);
+  };
+
   return (
     <>
       <button
@@ -178,9 +184,18 @@ export function PanelDocumentos({
                       archivo={archivo}
                       ocupado={ocupado === h.clave}
                       puedeSubir={puedeEditar}
+                      bloqueado={ocupado !== null}
                       onElegir={elegir(h.clave, (doc) =>
                         apiPatch<PagoVista>(base, { [h.clave]: doc })
                       )}
+                      onQuitar={
+                        archivo && puedeEditar
+                          ? () =>
+                              quitar(h.clave, archivo.nombre || h.etiqueta, () =>
+                                apiPatch<PagoVista>(base, { [h.clave]: null })
+                              )
+                          : undefined
+                      }
                     />
                   </li>
                 );
@@ -205,7 +220,9 @@ export function PanelDocumentos({
                         title="Quitar este documento"
                         disabled={ocupado !== null}
                         onClick={() =>
-                          correr(d.id, () => apiDelete<PagoVista>(`${base}/otros/${d.id}`))
+                          quitar(d.id, d.nombre, () =>
+                            apiDelete<PagoVista>(`${base}/otros/${d.id}`)
+                          )
                         }
                       >
                         {ocupado === d.id ? (
@@ -286,12 +303,16 @@ function Acciones({
   archivo,
   ocupado,
   puedeSubir,
+  bloqueado = false,
   onElegir,
+  onQuitar,
 }: {
   archivo: { url: string; nombre: string } | null;
   ocupado: boolean;
   puedeSubir: boolean;
+  bloqueado?: boolean;
   onElegir?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onQuitar?: () => void;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -323,8 +344,20 @@ function Acciones({
               <Paperclip className="mr-1 h-3 w-3" />
             )}
             {archivo ? "Reemplazar" : "Subir"}
-            <input type="file" className="hidden" disabled={ocupado} onChange={onElegir} />
+            <input type="file" className="hidden" disabled={bloqueado} onChange={onElegir} />
           </label>
+        </Button>
+      )}
+      {onQuitar && (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-7 w-7 text-gray-400 hover:text-red-600"
+          title="Quitar este documento"
+          disabled={bloqueado}
+          onClick={onQuitar}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
         </Button>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { ValidationError, NotFoundError } from "./errors";
+import { borrarArchivoSubido } from "@/lib/uploads";
 import {
   calculateServiceTotal,
   MARKUP_PERCENTAGE,
@@ -570,6 +571,25 @@ export async function guardarDocumentacionDePago(
 ) {
   await asegurarPago(campaignProfileId);
 
+  // Lo que habia antes en los huecos que se tocan: si se quita o se
+  // reemplaza, el archivo viejo deja de servir y se borra del disco.
+  const previo = await prisma.pagoInfluencer.findUnique({
+    where: { campaignProfileId },
+    select: {
+      cuentaCobroUrl: true,
+      certificadoUrl: true,
+      rutUrl: true,
+      arlUrl: true,
+      contratoUrl: true,
+    },
+  });
+  const salientes = previo
+    ? HUECOS_CON_ARCHIVO.filter((h) => datos[h] !== undefined)
+        .map((h) => ({ antes: previo[`${h}Url`], ahora: datos[h]?.url ?? null }))
+        .filter(({ antes, ahora }) => antes && antes !== ahora)
+        .map(({ antes }) => antes as string)
+    : [];
+
   const campos = {
     ...(datos.cuentaCobro !== undefined && {
       cuentaCobroUrl: datos.cuentaCobro?.url ?? null,
@@ -606,7 +626,50 @@ export async function guardarDocumentacionDePago(
     update: campos,
   });
 
+  // Despues de guardar, nunca antes: si el disco falla queda un archivo
+  // huerfano; al reves quedaria un enlace a un archivo que no existe.
+  await borrarArchivosSinUso(salientes);
+
   return obtenerPago(campaignProfileId);
+}
+
+const HUECOS_CON_ARCHIVO = [
+  "cuentaCobro",
+  "certificado",
+  "rut",
+  "arl",
+  "contrato",
+] as const;
+
+/**
+ * Borra del disco los documentos de pago que ya nada usa.
+ *
+ * Cada subida tiene su propia carpeta, asi que en la practica una URL
+ * es de un solo hueco; aun asi se comprueba en la base antes de borrar,
+ * porque la URL la manda el navegador y podria repetirse en otro pago,
+ * otro hueco o un comprobante de abono. Solo toca uploads/pagos.
+ */
+async function borrarArchivosSinUso(urls: string[]) {
+  for (const url of new Set(urls)) {
+    const [enPagos, enOtros, enAbonos] = await Promise.all([
+      prisma.pagoInfluencer.count({
+        where: {
+          OR: [
+            { cuentaCobroUrl: url },
+            { certificadoUrl: url },
+            { rutUrl: url },
+            { arlUrl: url },
+            { contratoUrl: url },
+          ],
+        },
+      }),
+      prisma.pagoDocumento.count({ where: { url } }),
+      prisma.abonoPago.count({ where: { comprobanteUrl: url } }),
+    ]);
+    if (enPagos + enOtros + enAbonos === 0) {
+      await borrarArchivoSubido(url, "pagos");
+    }
+  }
 }
 
 /**
@@ -649,8 +712,8 @@ export async function agregarOtroDocumento(
  * El documento tiene que ser de ESTE pago, no basta con que el id
  * exista: sin esa comprobacion, quien pueda editar la documentacion de
  * una campana podria borrar la de cualquier otra con solo adivinar un
- * id. El archivo subido no se borra del disco —puede estar referenciado
- * desde otro sitio y recuperarlo es imposible—, solo deja de figurar.
+ * id. El archivo se borra tambien del disco, salvo que otra fila de la
+ * base siga apuntando a el.
  */
 export async function quitarOtroDocumento(
   campaignProfileId: string,
@@ -660,7 +723,7 @@ export async function quitarOtroDocumento(
 
   const documento = await prisma.pagoDocumento.findFirst({
     where: { id: documentoId, pago: { campaignProfileId } },
-    select: { id: true },
+    select: { id: true, url: true },
   });
 
   if (!documento) {
@@ -668,6 +731,7 @@ export async function quitarOtroDocumento(
   }
 
   await prisma.pagoDocumento.delete({ where: { id: documento.id } });
+  await borrarArchivosSinUso([documento.url]);
 
   return obtenerPago(campaignProfileId);
 }

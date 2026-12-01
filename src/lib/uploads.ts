@@ -1,5 +1,6 @@
 import "server-only";
-import { join, normalize, sep } from "path";
+import { rm, rmdir } from "fs/promises";
+import { dirname, join, normalize, sep } from "path";
 
 /**
  * Almacenamiento de archivos subidos EN DISCO.
@@ -59,4 +60,49 @@ const TIPOS_POR_EXTENSION: Record<string, string> = {
 export function tipoPorExtension(nombre: string): string {
   const ext = nombre.split(".").pop()?.toLowerCase() ?? "";
   return TIPOS_POR_EXTENSION[ext] ?? "application/octet-stream";
+}
+
+/**
+ * Borra del disco un archivo subido, y su carpeta si queda vacia.
+ *
+ * Solo actua dentro de `carpeta` (p. ej. "pagos"): la URL guardada en la
+ * base la escribio en su dia el navegador, y sin ese limite una fila
+ * manipulada podria apuntar a la foto de un perfil o a un adjunto de un
+ * brief y llevarselo por delante. Lo que no existe ya no es un error —el
+ * objetivo era que no estuviera—; cualquier otro fallo se devuelve como
+ * `false` para que quien llama no deshaga lo que ya guardo en la base.
+ */
+export async function borrarArchivoSubido(
+  url: string,
+  carpeta: string
+): Promise<boolean> {
+  const prefijo = `${RUTA_PUBLICA_UPLOADS}/${carpeta}/`;
+  if (!url.startsWith(prefijo)) return false;
+
+  let relativa: string;
+  try {
+    relativa = decodeURIComponent(url.slice(RUTA_PUBLICA_UPLOADS.length + 1));
+  } catch {
+    return false;
+  }
+  const ruta = resolverRutaSegura(relativa);
+  const raiz = resolverRutaSegura(carpeta);
+  // Un archivo dentro de `carpeta`: ni la carpeta misma ("pagos/") ni
+  // nada fuera de ella.
+  if (!ruta || !raiz || !ruta.startsWith(raiz + sep) || ruta.endsWith(sep)) {
+    return false;
+  }
+
+  try {
+    await rm(ruta, { force: true });
+    // La carpeta del archivo (una por subida); nunca la raiz de `carpeta`.
+    const contenedora = dirname(ruta);
+    if (contenedora !== raiz) {
+      await rmdir(contenedora).catch(() => {});
+    }
+    return true;
+  } catch (error) {
+    console.error(`No se pudo borrar ${url}:`, error);
+    return false;
+  }
 }
