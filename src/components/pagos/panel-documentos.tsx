@@ -85,6 +85,10 @@ export function PanelDocumentos({
   const [comentario, setComentario] = useState(p.observaciones ?? "");
 
   const { presentes, total, completo } = conteoDeDocumentos(p);
+  // Pagado: lo subido es el soporte de un dinero que ya salio. Se puede
+  // completar lo que falte, no reemplazar ni quitar (el servidor tambien
+  // lo impide).
+  const pagado = p.estado === "PAGADO";
   const base = `/api/pagos/${p.campaignProfileId}/documentos`;
 
   const correr = async (clave: string, accion: () => Promise<PagoVista>) => {
@@ -153,6 +157,13 @@ export function PanelDocumentos({
               </p>
             )}
 
+            {pagado && puedeEditar && (
+              <p className="rounded-md border border-green-200 bg-green-50 p-2 text-xs text-green-800">
+                Pago completado: los documentos ya no se pueden reemplazar ni
+                quitar. Sí puedes subir los que falten.
+              </p>
+            )}
+
             <ul className="divide-y rounded-lg border">
               {HUECOS.map((h) => {
                 const archivo = archivoDe(p, h.clave);
@@ -183,13 +194,13 @@ export function PanelDocumentos({
                     <Acciones
                       archivo={archivo}
                       ocupado={ocupado === h.clave}
-                      puedeSubir={puedeEditar}
+                      puedeSubir={puedeEditar && !(pagado && archivo)}
                       bloqueado={ocupado !== null}
                       onElegir={elegir(h.clave, (doc) =>
                         apiPatch<PagoVista>(base, { [h.clave]: doc })
                       )}
                       onQuitar={
-                        archivo && puedeEditar
+                        archivo && puedeEditar && !pagado
                           ? () =>
                               quitar(h.clave, archivo.nombre || h.etiqueta, () =>
                                 apiPatch<PagoVista>(base, { [h.clave]: null })
@@ -212,7 +223,7 @@ export function PanelDocumentos({
                       {d.nombre}
                     </p>
                     <Acciones archivo={d} ocupado={false} puedeSubir={false} />
-                    {puedeEditar && (
+                    {puedeEditar && !pagado && (
                       <Button
                         size="icon"
                         variant="ghost"

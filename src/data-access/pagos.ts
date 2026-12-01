@@ -590,6 +590,10 @@ export async function guardarDocumentacionDePago(
         .map(({ antes }) => antes as string)
     : [];
 
+  if (salientes.length > 0) {
+    await exigirNoPagado(campaignProfileId);
+  }
+
   const campos = {
     ...(datos.cuentaCobro !== undefined && {
       cuentaCobroUrl: datos.cuentaCobro?.url ?? null,
@@ -631,6 +635,21 @@ export async function guardarDocumentacionDePago(
   await borrarArchivosSinUso(salientes);
 
   return obtenerPago(campaignProfileId);
+}
+
+/**
+ * Un pago ya saldado no deja reemplazar ni quitar sus documentos: son el
+ * soporte de un dinero que ya salio, y contabilidad puede tener que
+ * mostrarlos despues. Subir uno que faltaba si se permite —archivar un
+ * papel no cambia lo que se pago—, y por eso esto se comprueba solo
+ * cuando un archivo se va, no en cada guardado.
+ */
+async function exigirNoPagado(campaignProfileId: string) {
+  if ((await obtenerPago(campaignProfileId)).estado === "PAGADO") {
+    throw new ValidationError(
+      "Este pago ya está pagado: sus documentos no se pueden reemplazar ni quitar."
+    );
+  }
 }
 
 const HUECOS_CON_ARCHIVO = [
@@ -729,6 +748,7 @@ export async function quitarOtroDocumento(
   if (!documento) {
     throw new NotFoundError("Ese documento no es de este influencer");
   }
+  await exigirNoPagado(campaignProfileId);
 
   await prisma.pagoDocumento.delete({ where: { id: documento.id } });
   await borrarArchivosSinUso([documento.url]);
