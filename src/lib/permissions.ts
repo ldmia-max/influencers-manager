@@ -52,7 +52,14 @@ export type Recurso =
   | "pagos"
   | "informes"
   | "aprobacion"
-  | "administracion";
+  | "administracion"
+  /**
+   * Lo que se gasta en Apify: el saldo del plan en la barra del menu y
+   * el gasto de cada campana en actualizaciones. Solo administracion y
+   * mercadeo, que son quienes lanzan las lecturas y presupuestan su
+   * coste; contabilidad no lo necesita para pagar a nadie.
+   */
+  | "consumoApify";
 
 export type Accion = "crear" | "leer" | "actualizar" | "borrar";
 
@@ -80,6 +87,7 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     informes: TODAS,
     aprobacion: TODAS,
     administracion: TODAS,
+    consumoApify: TODAS,
   },
   USER: {
     perfiles: TODAS,
@@ -96,6 +104,7 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     informes: ["crear", "leer"],
     aprobacion: ["actualizar"],
     administracion: [],
+    consumoApify: ["leer"],
   },
   /**
    * Contabilidad solo lee, y solo lo que hace falta para pagar: de que
@@ -117,6 +126,7 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     informes: ["leer"],
     aprobacion: [],
     administracion: [],
+    consumoApify: [],
   },
 };
 
@@ -144,6 +154,7 @@ const PROPIEDAD_PARA_ESCRIBIR: Record<Recurso, boolean> = {
   informes: false,
   aprobacion: false,
   administracion: false,
+  consumoApify: false,
 };
 
 /** Recursos cuyo LISTADO se limita a lo propio cuando el rol no es ADMIN. */
@@ -158,6 +169,7 @@ const PROPIEDAD_PARA_LEER: Record<Recurso, boolean> = {
   informes: false,
   aprobacion: false,
   administracion: false,
+  consumoApify: false,
 };
 
 export function puede(rol: Rol, recurso: Recurso, accion: Accion): boolean {

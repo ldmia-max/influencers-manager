@@ -8,6 +8,7 @@ import {
 } from "@/data-access/profiles";
 import { NotFoundError } from "@/data-access/errors";
 import { exigirPermiso } from "@/lib/api-guard";
+import { conConsumoApify } from "@/data-access/consumo-apify";
 
 export async function POST(
   req: Request,
@@ -31,9 +32,13 @@ export async function POST(
         // Si esta red se sincroniza o no lo dice su ficha en
         // lib/redes, no una lista repetida en esta ruta.
         if (configDeRed(account.platform.name)?.actorDePerfil) {
-          const metrics = await syncSocialAccountMetrics(
-            account.platform.name,
-            account.username
+          const metrics = await conConsumoApify(
+            {
+              motivo: "PERFIL",
+              usuario: { id: sesion.userId, email: sesion.email },
+              detalle: `${profile.name} · @${account.username} (${account.platform.name}) · sincronizar`,
+            },
+            () => syncSocialAccountMetrics(account.platform.name, account.username)
           );
 
           if (metrics) {

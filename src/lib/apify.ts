@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ApifyClient } from "apify-client";
 import { put } from "@vercel/blob";
 import { idDePublicacion } from "./social-handles";
@@ -15,6 +16,80 @@ import {
 const client = new ApifyClient({
   token: process.env.APIFY_API_TOKEN,
 });
+
+/** Una llamada a Apify ya terminada y lo que costo. */
+export interface EjecucionApify {
+  actor: string;
+  runId: string;
+  costoUsd: number;
+}
+
+/**
+ * Donde se van apuntando las ejecuciones de la operacion en curso.
+ *
+ * Las llamadas a Apify salen de diez sitios distintos de este archivo y
+ * quien sabe a que campana o a que usuario cargar el gasto es quien las
+ * pide, varias capas mas arriba. En vez de pasar un parametro por todas
+ * las funciones, quien quiere saber lo que costo algo lo envuelve en
+ * `recogerEjecuciones` y aqui se apunta cada ejecucion en el almacen de
+ * ESA operacion: dos peticiones simultaneas no se mezclan.
+ */
+const recolector = new AsyncLocalStorage<EjecucionApify[]>();
+
+export async function recogerEjecuciones<T>(
+  fn: () => Promise<T>
+): Promise<{ resultado: T; ejecuciones: EjecucionApify[] }> {
+  const ejecuciones: EjecucionApify[] = [];
+  const resultado = await recolector.run(ejecuciones, fn);
+  return { resultado, ejecuciones };
+}
+
+/**
+ * El unico punto por el que se lanza un actor. Apify devuelve con la
+ * ejecucion terminada lo que costo (`usageTotalUsd`); una ejecucion que
+ * falla dentro de Apify tambien cuesta y tambien se apunta. Una llamada
+ * que Apify rechaza antes de arrancar —sin credito, token invalido— no
+ * cuesta nada y lanza, como antes.
+ */
+async function llamarActor(actor: string, input: Record<string, unknown>) {
+  const run = await client.actor(actor).call(input);
+  recolector.getStore()?.push({
+    actor,
+    runId: run.id,
+    costoUsd: typeof run.usageTotalUsd === "number" ? run.usageTotalUsd : 0,
+  });
+  return run;
+}
+
+/** Saldo del ciclo de facturacion de Apify. */
+export interface LimitesApify {
+  gastadoUsd: number;
+  limiteUsd: number;
+  cicloInicio: string;
+  cicloFin: string;
+}
+
+/**
+ * Lo gastado y el tope del ciclo actual, segun Apify. No consume
+ * credito: es una lectura de la cuenta. Null si no hay token o Apify
+ * no responde.
+ */
+export async function limitesDeLaCuenta(): Promise<LimitesApify | null> {
+  if (!process.env.APIFY_API_TOKEN) return null;
+  try {
+    const l = await client.user("me").limits();
+    if (!l) return null;
+    return {
+      gastadoUsd: l.current.monthlyUsageUsd,
+      limiteUsd: l.limits.maxMonthlyUsageUsd,
+      cicloInicio: new Date(l.monthlyUsageCycle.startAt).toISOString(),
+      cicloFin: new Date(l.monthlyUsageCycle.endAt).toISOString(),
+    };
+  } catch (error) {
+    console.error("No se pudo leer el saldo de Apify:", error);
+    return null;
+  }
+}
 
 export interface InstagramProfileData {
   username: string;
@@ -140,7 +215,7 @@ export async function getInstagramProfile(
   username: string
 ): Promise<InstagramProfileData | null> {
   try {
-    const run = await client.actor(REDES.instagram.actorDePerfil).call({
+    const run = await llamarActor(REDES.instagram.actorDePerfil, {
       usernames: [username],
     });
 
@@ -180,7 +255,7 @@ export async function getTikTokProfile(
   username: string
 ): Promise<TikTokProfileData | null> {
   try {
-    const run = await client.actor(REDES.tiktok.actorDePerfil).call({
+    const run = await llamarActor(REDES.tiktok.actorDePerfil, {
       profiles: [username],
       resultsPerPage: 1,
     });
@@ -248,7 +323,7 @@ export async function getYouTubeProfile(
       ? `https://www.youtube.com/channel/${limpio}`
       : `https://www.youtube.com/@${limpio}`;
 
-    const run = await client.actor(REDES.youtube.actorDePerfil).call({
+    const run = await llamarActor(REDES.youtube.actorDePerfil, {
       startUrls: [{ url }],
       maxResults: YOUTUBE_VIDEOS_PARA_MEDIA,
       maxResultsShorts: 0,
@@ -312,7 +387,7 @@ export async function getKickProfile(
     const limpio = normalizarUsuarioSocial("kick", slug);
     if (!limpio) return null;
 
-    const run = await client.actor(REDES.kick.actorDePerfil).call({
+    const run = await llamarActor(REDES.kick.actorDePerfil, {
       mode: "channels",
       channelSlugs: [limpio],
       maxItems: 1,
@@ -542,7 +617,7 @@ async function buscarEnTikTok(
   consultas: string[],
   maxPorConsulta: number
 ): Promise<Prospecto[]> {
-  const run = await client.actor(REDES.tiktok.actorDeBusqueda).call({
+  const run = await llamarActor(REDES.tiktok.actorDeBusqueda, {
     searchQueries: consultas,
     maxProfilesPerQuery: maxPorConsulta,
   });
@@ -591,7 +666,7 @@ async function buscarEnInstagram(
 ): Promise<Prospecto[]> {
   const tandas = await Promise.all(
     consultas.map(async (consulta) => {
-      const run = await client.actor(REDES.instagram.actorDeBusqueda).call({
+      const run = await llamarActor(REDES.instagram.actorDeBusqueda, {
         search: consulta,
         searchType: "user",
         searchLimit: maxPorConsulta,
@@ -647,7 +722,7 @@ async function buscarEnYouTube(
   consultas: string[],
   maxPorConsulta: number
 ): Promise<Prospecto[]> {
-  const run = await client.actor(REDES.youtube.actorDeBusqueda).call({
+  const run = await llamarActor(REDES.youtube.actorDeBusqueda, {
     searchQueries: consultas,
     maxResults: maxPorConsulta,
     maxResultsShorts: 0,
@@ -796,7 +871,7 @@ export async function obtenerMetricasDePublicaciones(
 
   try {
     if (plataforma === "tiktok") {
-      const run = await client.actor(REDES.tiktok.actorDePublicaciones).call({
+      const run = await llamarActor(REDES.tiktok.actorDePublicaciones, {
         postURLs: limpias,
         shouldDownloadVideos: false,
         shouldDownloadCovers: false,
@@ -824,7 +899,7 @@ export async function obtenerMetricasDePublicaciones(
     }
 
     if (plataforma === "instagram") {
-      const run = await client.actor(REDES.instagram.actorDePublicaciones).call({
+      const run = await llamarActor(REDES.instagram.actorDePublicaciones, {
         directUrls: limpias,
         resultsType: "posts",
         resultsLimit: limpias.length,
@@ -852,7 +927,7 @@ export async function obtenerMetricasDePublicaciones(
     }
 
     if (plataforma === "youtube") {
-      const run = await client.actor(REDES.youtube.actorDePublicaciones).call({
+      const run = await llamarActor(REDES.youtube.actorDePublicaciones, {
         startUrls: limpias.map((url) => ({ url })),
         maxResults: limpias.length,
         maxResultsShorts: 0,

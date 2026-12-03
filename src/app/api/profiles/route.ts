@@ -12,6 +12,7 @@ import { ValidationError } from "@/data-access/errors";
 import { parseBody } from "@/lib/validate-request";
 import { exigirPermiso } from "@/lib/api-guard";
 import { profileSchema } from "@/lib/schemas/profile";
+import { conConsumoApify } from "@/data-access/consumo-apify";
 
 export async function GET(req: Request) {
   try {
@@ -66,9 +67,13 @@ export async function POST(req: Request) {
         // Que redes se sincronizan lo decide su ficha en lib/redes:
         // una sin actor devuelve null y aqui no pasa nada. La lista
         // estaba escrita a mano tambien en este punto.
-        const metrics = await syncSocialAccountMetrics(
-          account.platform.name,
-          account.username
+        const metrics = await conConsumoApify(
+          {
+            motivo: "PERFIL",
+            usuario: { id: sesion.userId, email: sesion.email },
+            detalle: `${profile.name} · @${account.username} (${account.platform.name}) · alta`,
+          },
+          () => syncSocialAccountMetrics(account.platform.name, account.username)
         );
 
         if (metrics) {

@@ -80,6 +80,7 @@ model User {
 
   /// Informes de campana cuyo analisis corrigio esta persona.
   informesEditados InformeCampana[]
+  consumosApify    ConsumoApify[]
 }
 
 // ============ GENEROS ============
@@ -589,6 +590,7 @@ model Campaign {
 
   /// Lo que mercadeo corrigio a mano del informe de resultados.
   informe InformeCampana?
+  consumosApify ConsumoApify[]
 
   /// Contabilidad agrupa y filtra por periodo, y la lista de campañas
   /// ordena por él.
@@ -1322,4 +1324,57 @@ model InformeCampana {
   actualizadoPorId String?
   updatedAt        DateTime @updatedAt
   createdAt        DateTime @default(now())
+}
+
+/// Por que se llamo a Apify.
+enum MotivoConsumoApify {
+  /// Boton «Actualizar» de Impacto del contenido.
+  METRICAS_MANUAL
+  /// La tarea diaria (/api/cron/diario o /api/cron/metricas).
+  METRICAS_DIARIA
+  /// Sincronizar los datos de un perfil (crearlo, editarlo o «Sincronizar»).
+  PERFIL
+  /// Busqueda de prospectos con IA.
+  BUSQUEDA_IA
+}
+
+/// Lo que costo cada llamada a Apify, para presupuestarlo.
+///
+/// Una fila por ejecucion y por campana. La tarea diaria lee las
+/// publicaciones de varias campanas en una sola ejecucion por red, asi
+/// que su coste se reparte entre ellas segun cuantas publicaciones de
+/// cada una entraron: sumar `costoUsd` de una campana da lo que se gasto
+/// en ella, y `costoEjecucionUsd` guarda la factura entera de la
+/// ejecucion para poder comprobar el reparto.
+///
+/// Lo que no es de ninguna campana —un perfil, una busqueda— va con
+/// `campaignId` vacio. Si se borra la campana la fila queda: el dinero
+/// se gasto igual.
+model ConsumoApify {
+  id        String             @id @default(cuid())
+  createdAt DateTime           @default(now())
+  motivo    MotivoConsumoApify
+  actor     String
+  runId     String
+
+  /// Coste de la ejecucion completa en Apify.
+  costoEjecucionUsd Decimal @db.Decimal(12, 6)
+  /// La parte que corresponde a esta fila (a esta campana).
+  costoUsd          Decimal @db.Decimal(12, 6)
+
+  /// Publicaciones de esta campana que se consultaron en la ejecucion
+  /// y cuantas volvieron con cifras. Cero en perfiles y busquedas.
+  publicaciones Int @default(0)
+  guardadas     Int @default(0)
+
+  /// Lo que no cabe en las columnas: el perfil, la busqueda, la red.
+  detalle String?
+
+  campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignId String?
+  usuario    User?     @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  usuarioId  String?
+
+  @@index([campaignId, createdAt])
+  @@index([createdAt])
 }

@@ -78,6 +78,8 @@ import { InformeCampana } from "@/components/campaigns/informe-campana";
 import { analisisGuardado, datosDelInforme } from "@/data-access/informes";
 import { analisisPropuesto } from "@/lib/informe/calculos";
 import { rellenarCapturas } from "@/lib/impacto";
+import { gastoApifyDeCampana } from "@/data-access/consumo-apify";
+import { GastoApifyCampana } from "@/components/campaigns/gasto-apify-campana";
 import { getAllProfilesForEditor } from "@/data-access/profiles";
 
 interface PageProps {
@@ -168,6 +170,11 @@ export default async function CampaignDetailPage({ params }: PageProps) {
   // Historico de metricas para las graficas. Se aplana aqui: el
   // componente solo necesita saber de que influencer y plataforma es
   // cada captura, no toda la cadena de relaciones.
+  // Lo gastado en Apify por la campana: solo administracion y mercadeo.
+  const gastoApify = puede(rol, "consumoApify", "leer")
+    ? await gastoApifyDeCampana(id)
+    : null;
+
   const capturas = (await historicoDeCampana(id)).map((m) => {
     const cpp = m.entrega.campaignService.campaignProfilePlatform;
     return {
@@ -1121,6 +1128,8 @@ export default async function CampaignDetailPage({ params }: PageProps) {
             }
             seguidores={totalSeguidores}
           />
+
+          {gastoApify && <GastoApifyCampana gasto={gastoApify} />}
 
           {/* La prevision cierra la pestana, debajo del aporte por
               influencer. Es una estimacion hecha con los seguidores

@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SaldoApify } from "@/components/layout/saldo-apify";
 import type { UserRole } from "@prisma/client";
 import { puede, type Recurso, type Rol } from "@/lib/permissions";
 
@@ -125,6 +126,8 @@ export function MenuSuperior({ role }: SidebarProps) {
             </DropdownMenu>
           </>
         )}
+
+        <SaldoApify role={role} className="ml-auto" />
       </div>
     </nav>
   );

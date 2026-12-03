@@ -31,6 +31,7 @@ const ETIQUETAS: Record<string, string> = {
   "user.deleted": "Usuario eliminado",
   "client.access_granted": "Acceso al portal concedido",
   "client.access_revoked": "Acceso al portal revocado",
+  "apify.consumo": "Consumo de Apify",
 };
 
 const COLOR: Record<string, string> = {
@@ -43,6 +44,7 @@ const COLOR: Record<string, string> = {
   "category.deleted": "bg-red-100 text-red-800",
   "user.deleted": "bg-red-100 text-red-800",
   "approval.submitted": "bg-green-100 text-green-800",
+  "apify.consumo": "bg-sky-100 text-sky-800",
 };
 
 type Filtros = { action?: string; actor?: string; page?: string };

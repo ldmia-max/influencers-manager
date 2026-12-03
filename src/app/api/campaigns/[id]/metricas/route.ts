@@ -30,7 +30,10 @@ export async function POST(_req: Request, { params }: RouteParams) {
       );
     }
 
-    const resultado = await refrescarMetricasDeCampana(id);
+    const resultado = await refrescarMetricasDeCampana(id, {
+      motivo: "METRICAS_MANUAL",
+      usuario: { id: sesion.userId, email: sesion.email },
+    });
     revalidateTag("campaigns", "hours");
     return NextResponse.json(resultado);
   } catch (error) {

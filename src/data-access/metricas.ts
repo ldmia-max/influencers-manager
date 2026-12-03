@@ -1,5 +1,15 @@
 import { prisma } from "@/lib/prisma";
-import { obtenerMetricasDePublicaciones, guardarImagenRemota, plataformaDeUrl } from "@/lib/apify";
+import {
+  obtenerMetricasDePublicaciones,
+  guardarImagenRemota,
+  plataformaDeUrl,
+  recogerEjecuciones,
+} from "@/lib/apify";
+import {
+  registrarConsumos,
+  type ContextoConsumo,
+  type FilaConsumo,
+} from "./consumo-apify";
 import { idDePublicacion } from "@/lib/social-handles";
 
 /**
@@ -20,6 +30,18 @@ export const DIAS_DE_SEGUIMIENTO = 30;
  * arrancar unos minutos antes que la vispera.
  */
 const HORAS_ENTRE_CAPTURAS = 20;
+
+/**
+ * Si la tarea programada lee metricas. Apagada salvo que
+ * `METRICAS_DIARIAS=true`: cada lectura diaria gasta credito de Apify
+ * sobre todas las campanas en curso, y la agencia prefiere decidir
+ * cuando se mide con el boton «Actualizar» de cada campana. Se apaga
+ * aqui y no quitando la tarea de Dokploy porque esa misma tarea manda
+ * los avisos de entregas, que no gastan nada y no deben dejar de salir.
+ */
+export function metricasDiariasActivas(): boolean {
+  return process.env.METRICAS_DIARIAS === "true";
+}
 
 /**
  * Que entregas toca refrescar.
@@ -71,9 +93,19 @@ export async function entregasParaRefrescar(limite = 200) {
  * leerian como una caida real de audiencia.
  */
 export async function refrescarMetricas(
-  entregas: { id: string; url: string | null }[]
-): Promise<{ consultadas: number; guardadas: number; porPlataforma: Record<string, number> }> {
+  entregas: { id: string; url: string | null }[],
+  contexto: ContextoConsumo
+): Promise<{
+  consultadas: number;
+  guardadas: number;
+  porPlataforma: Record<string, number>;
+  costoUsd: number;
+}> {
   const porPlataforma = new Map<string, { id: string; url: string }[]>();
+  // De que campana es cada entrega: el coste de cada ejecucion se
+  // reparte entre las campanas cuyas publicaciones entraron en ella.
+  const campanaDe = await campanasDeEntregas(entregas.map((e) => e.id));
+  const consumos: FilaConsumo[] = [];
 
   for (const entrega of entregas) {
     if (!entrega.url) continue;
@@ -90,9 +122,11 @@ export async function refrescarMetricas(
   const portadas = new Map<string, string>();
 
   for (const [plataforma, lista] of porPlataforma) {
-    const metricas = await obtenerMetricasDePublicaciones(
-      plataforma,
-      lista.map((e) => e.url)
+    const { resultado: metricas, ejecuciones } = await recogerEjecuciones(() =>
+      obtenerMetricasDePublicaciones(
+        plataforma,
+        lista.map((e) => e.url)
+      )
     );
 
     const filas = lista
@@ -121,11 +155,86 @@ export async function refrescarMetricas(
       guardadas += filas.length;
     }
     resumen[plataforma] = filas.length;
+
+    const conCifras = new Set(filas.map((f) => f.entregaId));
+    consumos.push(...repartirPorCampana(plataforma, lista, conCifras, ejecuciones, campanaDe));
   }
 
   await guardarPortadas(portadas);
+  await registrarConsumos(contexto, consumos);
 
-  return { consultadas: entregas.length, guardadas, porPlataforma: resumen };
+  return {
+    consultadas: entregas.length,
+    guardadas,
+    porPlataforma: resumen,
+    costoUsd: consumos.reduce((t, c) => t + c.costoUsd, 0),
+  };
+}
+
+async function campanasDeEntregas(ids: string[]) {
+  const filas = await prisma.campaignEntrega.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      campaignService: {
+        select: {
+          campaignProfilePlatform: {
+            select: {
+              campaignProfile: {
+                select: { campaign: { select: { id: true, name: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  return new Map(
+    filas.map((f) => [
+      f.id,
+      f.campaignService.campaignProfilePlatform.campaignProfile.campaign,
+    ])
+  );
+}
+
+/**
+ * Una fila de consumo por ejecucion y campana, con el coste repartido
+ * segun cuantas publicaciones de cada campana se consultaron.
+ *
+ * La tarea diaria lee de una vez todas las publicaciones de una red, de
+ * todas las campanas; repartir por publicacion es lo que mejor se
+ * acerca a lo que Apify cobra, que crece con lo que lee.
+ */
+function repartirPorCampana(
+  plataforma: string,
+  lista: { id: string }[],
+  conCifras: Set<string>,
+  ejecuciones: { actor: string; runId: string; costoUsd: number }[],
+  campanaDe: Map<string, { id: string; name: string }>
+): FilaConsumo[] {
+  const porCampana = new Map<string, { name: string; publicaciones: number; guardadas: number }>();
+  for (const e of lista) {
+    const c = campanaDe.get(e.id);
+    if (!c) continue;
+    const acc = porCampana.get(c.id) ?? { name: c.name, publicaciones: 0, guardadas: 0 };
+    acc.publicaciones++;
+    if (conCifras.has(e.id)) acc.guardadas++;
+    porCampana.set(c.id, acc);
+  }
+  const total = lista.length || 1;
+  return ejecuciones.flatMap((ej) =>
+    [...porCampana].map(([campaignId, c]) => ({
+      actor: ej.actor,
+      runId: ej.runId,
+      costoEjecucionUsd: ej.costoUsd,
+      costoUsd: (ej.costoUsd * c.publicaciones) / total,
+      publicaciones: c.publicaciones,
+      guardadas: c.guardadas,
+      detalle: plataforma,
+      campaignId,
+      campana: c.name,
+    }))
+  );
 }
 
 /**
@@ -168,7 +277,10 @@ async function guardarPortadas(portadas: Map<string, string>) {
  * datos. La tarea diaria nunca las filtro —`entregasParaRefrescar` solo
  * mira la URL y el plazo—, asi que esto tambien las pone de acuerdo.
  */
-export async function refrescarMetricasDeCampana(campaignId: string) {
+export async function refrescarMetricasDeCampana(
+  campaignId: string,
+  contexto: ContextoConsumo
+) {
   const entregas = await prisma.campaignEntrega.findMany({
     where: {
       url: { not: null },
@@ -180,9 +292,9 @@ export async function refrescarMetricasDeCampana(campaignId: string) {
   });
 
   if (entregas.length === 0) {
-    return { consultadas: 0, guardadas: 0, porPlataforma: {} };
+    return { consultadas: 0, guardadas: 0, porPlataforma: {}, costoUsd: 0 };
   }
-  return refrescarMetricas(entregas);
+  return refrescarMetricas(entregas, contexto);
 }
 
 /**

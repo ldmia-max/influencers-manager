@@ -14,6 +14,7 @@ import {
   PLATAFORMAS_BUSCABLES,
 } from "@/lib/apify";
 import { prisma } from "@/lib/prisma";
+import { conConsumoApify } from "@/data-access/consumo-apify";
 
 /**
  * POST /api/busqueda-ia
@@ -82,10 +83,13 @@ export async function POST(req: Request) {
     }
 
     // --- 3. Buscar cuentas reales ---
-    const encontrados = await buscarProspectos(
-      plataforma,
-      criterios.consultas,
-      MAX_POR_CONSULTA
+    const encontrados = await conConsumoApify(
+      {
+        motivo: "BUSQUEDA_IA",
+        usuario: { id: sesion.userId, email: sesion.email },
+        detalle: `${NOMBRE_PLATAFORMA[plataforma]} · «${body.prompt.slice(0, 120)}»`,
+      },
+      () => buscarProspectos(plataforma, criterios.consultas, MAX_POR_CONSULTA)
     );
 
     const nombrePlataforma = NOMBRE_PLATAFORMA[plataforma];

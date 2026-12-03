@@ -28,6 +28,7 @@ import {
   esRutaActiva,
 } from "@/components/layout/sidebar";
 import { CartHeaderButton } from "@/components/cart";
+import { SaldoApify } from "@/components/layout/saldo-apify";
 import type { UserRole } from "@prisma/client";
 
 interface HeaderProps {
@@ -85,6 +86,9 @@ export function Header({ user }: HeaderProps) {
                     </Link>
                   ))}
                 </div>
+
+                {/* En movil no hay barra de menu: el saldo va aqui. */}
+                <SaldoApify role={user.role} className="mb-4" />
 
                 {user.role === "ADMIN" && (
                   <div className="pt-4 border-t border-gray-200">

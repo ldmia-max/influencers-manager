@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
-import { entregasParaRefrescar, refrescarMetricas } from "@/data-access/metricas";
+import {
+  entregasParaRefrescar,
+  metricasDiariasActivas,
+  refrescarMetricas,
+} from "@/data-access/metricas";
 
 /**
  * POST /api/cron/metricas
@@ -37,13 +41,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  if (!metricasDiariasActivas()) {
+    return NextResponse.json({
+      mensaje: "Actualización diaria de métricas deshabilitada (METRICAS_DIARIAS)",
+      consultadas: 0,
+    });
+  }
+
   try {
     const entregas = await entregasParaRefrescar();
     if (entregas.length === 0) {
       return NextResponse.json({ mensaje: "Nada que refrescar", consultadas: 0 });
     }
 
-    const resultado = await refrescarMetricas(entregas);
+    const resultado = await refrescarMetricas(entregas, { motivo: "METRICAS_DIARIA" });
     console.log(
       `[cron/metricas] ${resultado.guardadas} de ${resultado.consultadas} actualizadas`,
       resultado.porPlataforma

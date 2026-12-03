@@ -13,6 +13,7 @@ import { parseBody } from "@/lib/validate-request";
 import { exigirPermiso } from "@/lib/api-guard";
 import { profileSchema } from "@/lib/schemas/profile";
 import { auditar, ACCIONES } from "@/lib/audit";
+import { conConsumoApify } from "@/data-access/consumo-apify";
 
 export async function GET(
   req: Request,
@@ -62,9 +63,17 @@ export async function PUT(
           platformName === "tiktok" ||
           platformName === "youtube" ||
           platformName === "kick") {
-            const metrics = await syncSocialAccountMetrics(
-              platformName as "instagram" | "tiktok" | "youtube" | "kick",
-              account.username
+            const metrics = await conConsumoApify(
+              {
+                motivo: "PERFIL",
+                usuario: { id: sesion.userId, email: sesion.email },
+                detalle: `${profile.name} · @${account.username} (${platformName}) · edición`,
+              },
+              () =>
+                syncSocialAccountMetrics(
+                  platformName as "instagram" | "tiktok" | "youtube" | "kick",
+                  account.username
+                )
             );
 
             if (metrics) {

@@ -138,4 +138,7 @@ export const ACCIONES = {
   /// siempre "¿se le mandó o no?", y el boton se pulsa justo cuando el
   /// correo esta fallando y nadie se fia de lo que dice la pantalla.
   enlaceRevisionReenviado: "campaign.review_link_resent",
+  /// Una ejecucion de Apify y lo que costo: el saldo es dinero de la
+  /// agencia y la barra del menu solo dice cuanto queda, no en que se fue.
+  consumoApify: "apify.consumo",
 } as const;

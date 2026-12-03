@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
-import { entregasParaRefrescar, refrescarMetricas } from "@/data-access/metricas";
+import {
+  entregasParaRefrescar,
+  metricasDiariasActivas,
+  refrescarMetricas,
+} from "@/data-access/metricas";
 import { enviarAvisosDeEntregas } from "@/services/avisos-entregas";
 
 /**
@@ -39,15 +43,22 @@ export async function POST(req: Request) {
 
   const resultado: Record<string, unknown> = {};
 
-  try {
-    const entregas = await entregasParaRefrescar();
-    resultado.metricas =
-      entregas.length === 0
-        ? { mensaje: "Nada que refrescar", consultadas: 0 }
-        : await refrescarMetricas(entregas);
-  } catch (error) {
-    console.error("[cron/diario] Falló el refresco de métricas:", error);
-    resultado.metricas = { error: "No se pudieron refrescar las métricas" };
+  if (!metricasDiariasActivas()) {
+    resultado.metricas = {
+      mensaje: "Actualización diaria de métricas deshabilitada (METRICAS_DIARIAS)",
+      consultadas: 0,
+    };
+  } else {
+    try {
+      const entregas = await entregasParaRefrescar();
+      resultado.metricas =
+        entregas.length === 0
+          ? { mensaje: "Nada que refrescar", consultadas: 0 }
+          : await refrescarMetricas(entregas, { motivo: "METRICAS_DIARIA" });
+    } catch (error) {
+      console.error("[cron/diario] Falló el refresco de métricas:", error);
+      resultado.metricas = { error: "No se pudieron refrescar las métricas" };
+    }
   }
 
   try {

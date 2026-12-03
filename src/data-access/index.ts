@@ -161,6 +161,16 @@ export {
   DIAS_DE_SEGUIMIENTO,
 } from "./metricas";
 
+// --- Consumo de Apify ---
+export {
+  registrarConsumos,
+  conConsumoApify,
+  saldoApify,
+  gastoApifyDeCampana,
+  type ContextoConsumo,
+  type GastoApifyDeCampana,
+} from "./consumo-apify";
+
 // --- Informe de resultados ---
 export {
   datosDelInforme,
