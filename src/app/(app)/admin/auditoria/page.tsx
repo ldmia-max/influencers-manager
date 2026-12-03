@@ -4,6 +4,8 @@ import { ShieldCheck } from "lucide-react";
 import { getAuditLog, getAuditActions } from "@/data-access/audit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ACCIONES } from "@/lib/audit";
 
 /**
  * Registro de auditoria. Solo ADMIN: el layout de /admin ya lo exige.
@@ -12,27 +14,59 @@ import { Badge } from "@/components/ui/badge";
  * se puede alterar desde la propia aplicacion no prueba nada.
  */
 
-const ETIQUETAS: Record<string, string> = {
+type Accion = (typeof ACCIONES)[keyof typeof ACCIONES];
+
+/**
+ * Nombre legible de cada accion. Tipado contra ACCIONES para que una
+ * accion nueva no compile sin su etiqueta: sin ella el filtro y la tabla
+ * mostraban el codigo interno («campaign.influencer_discarded»), que no
+ * le dice nada a quien usa la aplicacion.
+ */
+const ETIQUETAS_ACTUALES: Record<Accion, string> = {
   "auth.login_ok": "Acceso",
   "auth.login_failed": "Acceso fallido",
   "auth.locked": "Cuenta bloqueada",
-  "campaign.status_changed": "Cambio de estado",
+  "campaign.status_changed": "Cambio de etapa de campaña",
   "campaign.markup_changed": "Cambio de margen",
-  "campaign.deleted": "Campaña eliminada",
-  "campaign.archived": "Campaña archivada",
-  "campaign.restored": "Campaña restaurada",
   "approval.verified": "Cliente verificado",
-  "approval.submitted": "Aprobación enviada",
+  "approval.submitted": "Aprobación enviada por el cliente",
   "profile.deleted": "Perfil eliminado",
-  "client.deleted": "Cliente eliminado",
   "category.deleted": "Categoría eliminada",
   "user.created": "Usuario creado",
   "user.updated": "Usuario modificado",
   "user.deleted": "Usuario eliminado",
   "client.access_granted": "Acceso al portal concedido",
   "client.access_revoked": "Acceso al portal revocado",
+  "client.password_link_requested": "Enlace de contraseña solicitado",
+  "client.password_changed": "Contraseña del portal cambiada",
+  "campaign.influencer_withdrawn": "Influencer retirado",
+  "campaign.influencer_reinstated": "Influencer devuelto a la campaña",
+  "campaign.rejection_undone": "Rechazo del cliente deshecho",
+  "campaign.influencer_added": "Influencer añadido a campaña",
+  "campaign.delivery_figures_set": "Cifras de publicación anotadas",
+  "pago.abono_registrado": "Abono registrado",
+  "pago.abono_eliminado": "Abono eliminado",
+  "pago.aviso_enviado": "Aviso de pago a contabilidad",
+  "pago.pago_notificado": "Pago notificado al influencer",
+  "campaign.influencer_approved_by_agency": "Influencer aprobado por la agencia",
+  "campaign.influencer_rejected_by_agency": "Influencer rechazado por la agencia",
+  "campaign.service_decided_by_agency": "Formato decidido por la agencia",
+  "campaign.service_price_changed": "Precio de formato cambiado",
+  "campaign.influencer_discarded": "Influencer descartado",
+  "campaign.review_link_resent": "Enlace de revisión reenviado",
   "apify.consumo": "Consumo de Apify",
 };
+
+/** Acciones que ya no se registran pero siguen en el historial. */
+const ETIQUETAS: Record<string, string> = {
+  "campaign.deleted": "Campaña eliminada",
+  "campaign.archived": "Campaña archivada",
+  "campaign.restored": "Campaña restaurada",
+  "client.deleted": "Cliente eliminado",
+  ...ETIQUETAS_ACTUALES,
+};
+
+const etiqueta = (accion: string) => ETIQUETAS[accion] ?? accion;
 
 const COLOR: Record<string, string> = {
   "auth.login_failed": "bg-amber-100 text-amber-800",
@@ -96,31 +130,42 @@ async function Contenido({
       </CardHeader>
 
       <CardContent>
-        <div className="mb-4 flex flex-wrap gap-2">
-          <a
-            href="/admin/auditoria"
-            className={`rounded-full border px-3 py-1 text-xs ${
-              params.action
-                ? "border-gray-200 text-gray-600"
-                : "border-gray-900 bg-gray-900 text-white"
-            }`}
+        {/* Un formulario GET y no botones por accion: con treinta acciones
+            la fila de botones ocupaba media pantalla. Sin JavaScript: el
+            filtro vive en la URL, como la paginacion. */}
+        <form
+          method="get"
+          action="/admin/auditoria"
+          className="mb-4 flex flex-wrap items-center gap-2"
+        >
+          {params.actor && <input type="hidden" name="actor" value={params.actor} />}
+          <label htmlFor="filtro-accion" className="text-sm text-gray-600">
+            Acción
+          </label>
+          <select
+            id="filtro-accion"
+            name="action"
+            defaultValue={params.action ?? ""}
+            className="h-9 min-w-64 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            Todo
-          </a>
-          {acciones.map((a) => (
-            <a
-              key={a.action}
-              href={enlace({}, { action: a.action })}
-              className={`rounded-full border px-3 py-1 text-xs ${
-                params.action === a.action
-                  ? "border-gray-900 bg-gray-900 text-white"
-                  : "border-gray-200 text-gray-600"
-              }`}
-            >
-              {ETIQUETAS[a.action] ?? a.action} ({a.total})
+            <option value="">Todas ({acciones.reduce((t, a) => t + a.total, 0)})</option>
+            {[...acciones]
+              .sort((x, y) => etiqueta(x.action).localeCompare(etiqueta(y.action), "es"))
+              .map((a) => (
+                <option key={a.action} value={a.action}>
+                  {etiqueta(a.action)} ({a.total})
+                </option>
+              ))}
+          </select>
+          <Button type="submit" size="sm">
+            Filtrar
+          </Button>
+          {params.action && (
+            <a href={enlace({ actor: params.actor }, {})} className="text-sm text-gray-500 underline">
+              Quitar filtro
             </a>
-          ))}
-        </div>
+          )}
+        </form>
 
         {entries.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-500">
@@ -149,7 +194,7 @@ async function Contenido({
                         variant="secondary"
                         className={COLOR[e.action] ?? "bg-gray-100 text-gray-800"}
                       >
-                        {ETIQUETAS[e.action] ?? e.action}
+                        {etiqueta(e.action)}
                       </Badge>
                     </td>
                     <td className="py-2 pr-4">
