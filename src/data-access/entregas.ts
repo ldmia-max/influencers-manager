@@ -861,7 +861,12 @@ export async function actualizarCifrasDeEntrega(
     where: { id: entregaId },
     select: {
       id: true,
-      serviceType: { select: { esEfimero: true } },
+      serviceType: {
+        select: {
+          esEfimero: true,
+          platform: { select: { name: true, displayName: true } },
+        },
+      },
       campaignService: {
         select: {
           esCombo: true,
@@ -902,13 +907,17 @@ export async function actualizarCifrasDeEntrega(
     : !entrega.campaignService.esCombo &&
       (entrega.campaignService.profileService?.serviceType.esEfimero ?? false);
 
-  const esInstagram =
-    cpp.socialAccount.platform.name.toLowerCase() === "instagram";
+  // La red de la PIEZA, no la de la cuenta contratada: un creador
+  // contratado por YouTube puede publicar un Reel en Instagram, y la
+  // pantalla ya decide con esa red. Validar aqui con la de la cuenta
+  // rechazaba los reposteos de ese Reel diciendo «no aplican en YouTube».
+  const red = entrega.serviceType?.platform ?? cpp.socialAccount.platform;
+  const esInstagram = red.name.toLowerCase() === "instagram";
 
   // El alcance ya no es solo de Instagram: TikTok lo da como "Total
   // espectadores". Son dos nombres para lo mismo y los dos solo los ve
   // el autor en su panel, que es justo por lo que esta cifra se teclea.
-  const admiteAlcance = redAdmiteAlcance(cpp.socialAccount.platform.name);
+  const admiteAlcance = redAdmiteAlcance(red.name);
 
   // Los reposteos solo se anotan en Instagram.
   //
@@ -918,7 +927,7 @@ export async function actualizarCifrasDeEntrega(
   // el concepto. Volver a mostrarlo es cambiar esta constante.
   if (cifras.reposteos != null && !esInstagram) {
     throw new ValidationError(
-      `Los reposteos no aplican en ${cpp.socialAccount.platform.displayName}.`
+      `Los reposteos no aplican en ${red.displayName}.`
     );
   }
   // Ni en una historia de Instagram: no se repostea, se comparte.
@@ -933,7 +942,7 @@ export async function actualizarCifrasDeEntrega(
     // recuento de vistas, que ya se registra por otro camino.
     if (!admiteAlcance) {
       throw new ValidationError(
-        `${cpp.socialAccount.platform.displayName} no reporta alcance.`
+        `${red.displayName} no reporta alcance.`
       );
     }
     if (esEfimero) {
