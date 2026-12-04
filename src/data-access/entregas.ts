@@ -921,6 +921,12 @@ export async function actualizarCifrasDeEntrega(
       `Los reposteos no aplican en ${cpp.socialAccount.platform.displayName}.`
     );
   }
+  // Ni en una historia de Instagram: no se repostea, se comparte.
+  if (cifras.reposteos != null && esEfimero) {
+    throw new ValidationError(
+      "Una historia no se repostea: anota cuántas veces se compartió."
+    );
+  }
 
   if (cifras.alcance != null) {
     // Una historia no tiene alcance que anotar: lo que su autor ve es un

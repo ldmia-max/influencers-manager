@@ -1096,7 +1096,11 @@ export function MetricasCampana({
                                         valor={pieza.reposteos}
                                         aMano={pieza.aMano.reposteos}
                                         noAplica={!pieza.admiteReposteos}
-                                        porQue={`No se cuentan reposteos en ${pieza.plataforma}`}
+                                        porQue={
+                                          pieza.esEfimero
+                                            ? "Una historia no se repostea"
+                                            : `No se cuentan reposteos en ${pieza.plataforma}`
+                                        }
                                       />
                                       {hayAlcance && (
                                         <CeldaAlcance
@@ -1113,7 +1117,9 @@ export function MetricasCampana({
                                             title={
                                               pieza.esEfimero
                                                 ? "Anotar vistas e interacciones"
-                                                : "Anotar alcance, compartidos y reposteos"
+                                                : pieza.admiteReposteos
+                                                  ? "Anotar alcance, compartidos y reposteos"
+                                                  : "Anotar alcance y compartidos"
                                             }
                                             className="rounded p-1 text-gray-400 hover:bg-accent/10 hover:text-gray-700"
                                           >
@@ -1501,7 +1507,9 @@ function ModalCifras({
             />
             {!admiteReposteos && (
               <p className="text-xs text-gray-500">
-                No se cuentan reposteos en {pieza?.plataforma}.
+                {pieza?.esEfimero
+                  ? "Una historia no se repostea: lo que se hace con ella es compartirla."
+                  : `No se cuentan reposteos en ${pieza?.plataforma}.`}
               </p>
             )}
           </div>

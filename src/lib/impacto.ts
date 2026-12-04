@@ -59,7 +59,8 @@ export interface Publicacion {
   esEfimero: boolean;
   alcance: number | null;
   /**
-   * Si en esta red se cuentan reposteos. Solo Instagram.
+   * Si en esta red se cuentan reposteos. Solo Instagram, y nunca en
+   * una historia (`fundirPiezas` lo descarta aunque esto diga true).
    *
    * Es una decision de la agencia, no de las redes: TikTok publica un
    * repostCount y se sigue guardando, pero aqui no se muestra ni se
@@ -275,6 +276,11 @@ export function fundirPiezas(
       : pub.reposteosReportados;
     const c = ultimaPorEntrega.get(pub.entregaId);
     vistos.add(pub.entregaId);
+    // Una historia no se repostea: lo que se hace con ella es
+    // compartirla, que ya tiene su casilla. Se decide aqui, donde se
+    // funden las cifras, para que la pantalla, el portal y el informe
+    // no puedan discrepar.
+    const admiteReposteos = pub.admiteReposteos && !pub.esEfimero;
     actuales.push({
       entregaId: pub.entregaId,
       influencer: pub.influencer,
@@ -284,7 +290,7 @@ export function fundirPiezas(
       formato: pub.formato,
       admiteAlcance: pub.admiteAlcance,
       esEfimero: pub.esEfimero,
-      admiteReposteos: pub.admiteReposteos,
+      admiteReposteos,
       esExtra: pub.esExtra,
       origen: c?.origen ?? "MEDIDA",
       // Lo que se acaba de anotar manda sobre la ultima captura: la
@@ -302,13 +308,13 @@ export function fundirPiezas(
       // del creador —la unica fuente donde Instagram publica estas dos
       // cifras— y corrigio lo que habia.
       compartidos: compartidosAMano ?? c?.compartidos ?? null,
-      reposteos: pub.admiteReposteos
+      reposteos: admiteReposteos
         ? (reposteosAMano ?? c?.reposteos ?? null)
         : null,
       alcance,
       aMano: {
         compartidos: compartidosAMano !== null,
-        reposteos: pub.admiteReposteos && reposteosAMano !== null,
+        reposteos: admiteReposteos && reposteosAMano !== null,
       },
     });
   }
