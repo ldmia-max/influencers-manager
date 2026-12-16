@@ -6,7 +6,10 @@ import {
   createContactAccess,
   revokeContactAccess,
   enviarEnlaceDeAcceso,
+  crearEnlaceDeAccesoDirecto,
+  revocarEnlaceDeAccesoDirecto,
 } from "@/services/client";
+import type { EnlaceAccesoDirectoPayload } from "@/lib/schemas/client";
 import type {
   ClientPayload,
   ClientResponse,
@@ -112,5 +115,33 @@ export function useEnviarEnlaceDeAcceso() {
   return useMutation({
     mutationFn: ({ clientId, contactoId }: { clientId: string; contactoId: string }) =>
       enviarEnlaceDeAcceso(clientId, contactoId),
+  });
+}
+
+// =============================================================================
+// Enlaces de acceso directo
+// =============================================================================
+
+export function useCrearEnlaceDeAccesoDirecto(clientId: string, contactoId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: EnlaceAccesoDirectoPayload) =>
+      crearEnlaceDeAccesoDirecto(clientId, contactoId, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.clients.enlacesDirectos(clientId, contactoId),
+      }),
+  });
+}
+
+export function useRevocarEnlaceDeAccesoDirecto(clientId: string, contactoId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enlaceId: string) =>
+      revocarEnlaceDeAccesoDirecto(clientId, contactoId, enlaceId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.clients.enlacesDirectos(clientId, contactoId),
+      }),
   });
 }

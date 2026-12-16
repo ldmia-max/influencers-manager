@@ -5,8 +5,8 @@ import Link from "next/link";
 import { ArrowLeft, Calendar, DollarSign, User } from "lucide-react";
 import {
   COOKIE_SESION_CLIENTE,
-  verificarSesionCliente,
 } from "@/lib/client-session";
+import { sesionClienteVigente } from "@/data-access/acceso-directo-cliente";
 import { getCampaignResultsForClient } from "@/data-access/campaigns";
 import {
   CAMPAIGN_STATUS_LABELS,
@@ -65,7 +65,7 @@ async function Contenido({ params }: PageProps) {
   // igual que las cookies o una consulta.
   const { campaignId } = await params;
   const almacen = await cookies();
-  const sesion = await verificarSesionCliente(
+  const sesion = await sesionClienteVigente(
     almacen.get(COOKIE_SESION_CLIENTE)?.value
   );
 
@@ -73,7 +73,12 @@ async function Contenido({ params }: PageProps) {
     redirect("/client-login");
   }
 
-  const campana = await getCampaignResultsForClient(sesion.clientId, campaignId, sesion.contactId);
+  const campana = await getCampaignResultsForClient(
+    sesion.clientId,
+    campaignId,
+    sesion.contactId,
+    sesion.verTodas === true
+  );
 
   // Un 404 sin mas, tanto si la campana no existe como si es de otro
   // cliente: distinguir los dos casos le confirmaria a un curioso que

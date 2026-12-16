@@ -79,8 +79,9 @@ model User {
   decisionesPorAgencia CampaignProfile[] @relation("DecisionesPorAgencia")
 
   /// Informes de campana cuyo analisis corrigio esta persona.
-  informesEditados InformeCampana[]
-  consumosApify    ConsumoApify[]
+  informesEditados     InformeCampana[]
+  consumosApify        ConsumoApify[]
+  enlacesAccesoCliente EnlaceAccesoCliente[]
 }
 
 // ============ GENEROS ============
@@ -406,6 +407,9 @@ model ClientContact {
 
   /// Influencers que ha aprobado o rechazado.
   decisiones CampaignProfile[]
+
+  /// Enlaces de acceso directo al portal emitidos a su nombre.
+  enlacesDeAcceso EnlaceAccesoCliente[]
 }
 
 // ============ AUTENTICACION DE CLIENTES ============
@@ -438,6 +442,42 @@ model ClientUser {
   restablecimientos ClientPasswordReset[]
 
   @@index([clientId])
+}
+
+/// Un enlace que abre el portal sin contrasena.
+///
+/// Para el caso excepcional de alguien a quien no se le puede pedir un
+/// login —un gerente que solo quiere abrir y mirar—. Abrirlo crea la
+/// misma sesion que entrar con usuario y contrasena, a nombre de este
+/// contacto. Por eso todo en el esta acotado: caduca (`expiresAt`), se
+/// puede revocar (`revocadoEn`), solo se guarda el hash del token y la
+/// sesion que abre NO puede aprobar. Cada sesion lleva el id del
+/// enlace y se vuelve a comprobar en cada pagina, de modo que revocarlo
+/// echa a quien ya habia entrado, no solo a quien entre despues.
+model EnlaceAccesoCliente {
+  id         String    @id @default(cuid())
+  /// SHA-256 del token. Leer la tabla no debe permitir entrar.
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revocadoEn DateTime?
+  createdAt  DateTime  @default(now())
+
+  /// Ver todas las campanas de la empresa, no solo aquellas en las que
+  /// figura el contacto. Solo para leer: aprobar sigue exigiendo figurar
+  /// en la campana, y este enlace no aprueba en ningun caso.
+  verTodas Boolean @default(true)
+
+  /// Para saber si se esta usando antes de renovarlo o retirarlo.
+  usos        Int       @default(0)
+  ultimoUsoEn DateTime?
+
+  clientContact   ClientContact @relation(fields: [clientContactId], references: [id], onDelete: Cascade)
+  clientContactId String
+
+  creadoPor   User?   @relation(fields: [creadoPorId], references: [id], onDelete: SetNull)
+  creadoPorId String?
+
+  @@index([clientContactId])
 }
 
 /// Un enlace para poner contrasena en el portal del cliente.
@@ -589,7 +629,7 @@ model Campaign {
   briefs CampaignBrief[]
 
   /// Lo que mercadeo corrigio a mano del informe de resultados.
-  informe InformeCampana?
+  informe       InformeCampana?
   consumosApify ConsumoApify[]
 
   /// Contabilidad agrupa y filtra por periodo, y la lista de campañas

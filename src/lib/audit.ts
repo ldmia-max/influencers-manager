@@ -96,6 +96,12 @@ export const ACCIONES = {
   contrasenaPortalSolicitada: "client.password_link_requested",
   /// El cliente eligio contrasena con ese enlace.
   contrasenaPortalCambiada: "client.password_changed",
+  /// Enlace de acceso directo al portal, sin contrasena: quien lo emitio,
+  /// quien lo retiro y cada vez que se abrio. Es la puerta mas comoda
+  /// del portal, asi que es la que mas rastro tiene que dejar.
+  enlaceAccesoCreado: "client.direct_link_created",
+  enlaceAccesoRevocado: "client.direct_link_revoked",
+  enlaceAccesoUsado: "client.direct_link_used",
 
   /// Retirar a un influencer cambia lo que cuesta la campana, asi que
   /// deja rastro igual que el margen.

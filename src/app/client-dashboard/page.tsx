@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 import { CalendarDays, Users } from "lucide-react";
 import {
   COOKIE_SESION_CLIENTE,
-  verificarSesionCliente,
 } from "@/lib/client-session";
+import { sesionClienteVigente } from "@/data-access/acceso-directo-cliente";
 import { getCampaignsForClientPortal } from "@/data-access/campaigns";
 import {
   CAMPAIGN_STATUS_LABELS,
@@ -40,7 +40,7 @@ function formatearFecha(fecha: Date | null) {
  */
 async function ContenidoPortal() {
   const almacen = await cookies();
-  const sesion = await verificarSesionCliente(
+  const sesion = await sesionClienteVigente(
     almacen.get(COOKIE_SESION_CLIENTE)?.value
   );
 
@@ -48,7 +48,11 @@ async function ContenidoPortal() {
     redirect("/client-login");
   }
 
-  const campaigns = await getCampaignsForClientPortal(sesion.clientId, sesion.contactId);
+  const campaigns = await getCampaignsForClientPortal(
+    sesion.clientId,
+    sesion.contactId,
+    sesion.verTodas === true
+  );
 
   return (
     <>

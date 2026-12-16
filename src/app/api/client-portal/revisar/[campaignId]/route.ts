@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
   COOKIE_SESION_CLIENTE,
-  verificarSesionCliente,
 } from "@/lib/client-session";
+import { sesionClienteVigente } from "@/data-access/acceso-directo-cliente";
 import {
   COOKIE_APROBACION,
   firmarSesionAprobacion,
@@ -65,7 +65,7 @@ export async function GET(_req: Request, { params }: RouteParams) {
     const { campaignId } = await params;
 
     const almacen = await cookies();
-    const sesion = await verificarSesionCliente(
+    const sesion = await sesionClienteVigente(
       almacen.get(COOKIE_SESION_CLIENTE)?.value
     );
 
@@ -75,6 +75,12 @@ export async function GET(_req: Request, { params }: RouteParams) {
       // listado tras identificarse le obliga a buscarla otra vez.
       const destino = encodeURIComponent(`/api/client-portal/revisar/${campaignId}`);
       return redirigirA(`/client-login?destino=${destino}`);
+    }
+
+    // Un enlace de acceso directo consulta, no aprueba: aprobar compromete
+    // dinero a nombre de alguien, y ese enlace se abre sin contrasena.
+    if (sesion.soloLectura) {
+      return redirigirA("/client-dashboard/revisiones?aviso=solo-lectura");
     }
 
     const token = await tokenDeRevisionParaCliente(

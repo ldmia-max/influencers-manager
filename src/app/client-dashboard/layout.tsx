@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { User } from "lucide-react";
 import {
   COOKIE_SESION_CLIENTE,
-  verificarSesionCliente,
 } from "@/lib/client-session";
+import { sesionClienteVigente } from "@/data-access/acceso-directo-cliente";
 import { CerrarSesionCliente } from "@/components/clients/cerrar-sesion-cliente";
 import { PortalMenuSuperior } from "@/components/clients/portal-sidebar";
 
@@ -27,7 +27,7 @@ import { PortalMenuSuperior } from "@/components/clients/portal-sidebar";
  */
 async function Armazon({ children }: { children: React.ReactNode }) {
   const almacen = await cookies();
-  const sesion = await verificarSesionCliente(
+  const sesion = await sesionClienteVigente(
     almacen.get(COOKIE_SESION_CLIENTE)?.value
   );
 

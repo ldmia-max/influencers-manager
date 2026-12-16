@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Trash2, Plus } from "lucide-react";
 import { ManageAccessDialog } from "@/components/clients/manage-access-dialog";
+import { EnlaceAccesoDirectoDialog } from "@/components/clients/enlace-acceso-directo-dialog";
 
 interface ClientContact {
   id?: string;
@@ -318,6 +319,16 @@ export function ClientForm({ initialData, puedeDarAcceso = false }: ClientFormPr
                         : null
                     }
                   />
+                  {/* Entrar sin contraseña, para casos excepcionales.
+                      Solo a contactos activos: el servidor lo exige
+                      igual, pero así no se ofrece lo que va a fallar. */}
+                  {contact.isActive && (
+                    <EnlaceAccesoDirectoDialog
+                      clientId={initialData.id}
+                      contactoId={contact.id}
+                      contactoNombre={`${contact.firstName} ${contact.lastName}`.trim()}
+                    />
+                  )}
                 </div>
               )}
 

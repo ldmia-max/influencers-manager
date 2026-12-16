@@ -1162,6 +1162,20 @@ function soloSusCampanas(contactId: string) {
 }
 
 /**
+ * Lo mismo, salvo que la sesion pueda ver todas las de su empresa.
+ *
+ * Solo lo concede un enlace de acceso directo emitido con esa opcion
+ * (un gerente que consulta todas las campanas) y solo se usa en las dos
+ * lecturas: el listado y la ficha de resultados. Revisar y aprobar
+ * siguen usando `soloSusCampanas` a secas, porque quien aprueba se lee
+ * de CampaignContact y nada mas. `clientId` sigue en el where en todos
+ * los casos: esto amplia dentro de la empresa, nunca fuera.
+ */
+function campanasVisibles(contactId: string, verTodas: boolean) {
+  return verTodas ? {} : soloSusCampanas(contactId);
+}
+
+/**
  * Campanas visibles para un cliente en su portal.
  *
  * El filtro por clientId no es negociable: es lo unico que impide que
@@ -1176,12 +1190,13 @@ function soloSusCampanas(contactId: string) {
  */
 export async function getCampaignsForClientPortal(
   clientId: string,
-  contactId: string
+  contactId: string,
+  verTodas = false
 ) {
   const campaigns = await prisma.campaign.findMany({
     where: {
       clientId,
-      ...soloSusCampanas(contactId),
+      ...campanasVisibles(contactId, verTodas),
       status: { not: CampaignStatus.DRAFT },
     },
     orderBy: { createdAt: "desc" },
@@ -1275,13 +1290,14 @@ export async function setCampaignMarkup(id: string, markup: number) {
 export async function getCampaignResultsForClient(
   clientId: string,
   campaignId: string,
-  contactId: string
+  contactId: string,
+  verTodas = false
 ) {
   const campaign = await prisma.campaign.findFirst({
     where: {
       id: campaignId,
       clientId,
-      ...soloSusCampanas(contactId),
+      ...campanasVisibles(contactId, verTodas),
       status: { not: CampaignStatus.DRAFT },
     },
     select: {

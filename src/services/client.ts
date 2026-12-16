@@ -2,12 +2,13 @@
  * Client API services
  */
 
-import { apiPost, apiPut, apiDelete } from "./api";
+import { apiGet, apiPost, apiPut, apiDelete } from "./api";
 import type {
   ClientContactPayload,
   CreateClientPayload,
   UpdateClientPayload,
   ClientAccessPayload,
+  EnlaceAccesoDirectoPayload,
 } from "@/lib/schemas/client";
 
 // Re-export types from schemas
@@ -88,4 +89,47 @@ export async function revokeContactAccess(
   contactoId: string
 ): Promise<{ success: boolean }> {
   return apiDelete(`/api/clients/${clientId}/contactos/${contactoId}/acceso`);
+}
+
+// =============================================================================
+// Enlaces de acceso directo al portal (sin contrasena)
+// =============================================================================
+
+export interface EnlaceAccesoDirecto {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  revocadoEn: string | null;
+  verTodas: boolean;
+  usos: number;
+  ultimoUsoEn: string | null;
+  vigente: boolean;
+  creadoPor: { name: string | null; email: string } | null;
+}
+
+const rutaEnlaces = (clientId: string, contactoId: string) =>
+  `/api/clients/${clientId}/contactos/${contactoId}/acceso-directo`;
+
+export function listarEnlacesDeAccesoDirecto(clientId: string, contactoId: string) {
+  return apiGet<EnlaceAccesoDirecto[]>(rutaEnlaces(clientId, contactoId));
+}
+
+/** La ruta con el token se devuelve una sola vez: no se guarda. */
+export function crearEnlaceDeAccesoDirecto(
+  clientId: string,
+  contactoId: string,
+  payload: EnlaceAccesoDirectoPayload
+) {
+  return apiPost<{ ruta: string; expiresAt: string; verTodas: boolean }>(
+    rutaEnlaces(clientId, contactoId),
+    payload
+  );
+}
+
+export function revocarEnlaceDeAccesoDirecto(
+  clientId: string,
+  contactoId: string,
+  enlaceId: string
+) {
+  return apiDelete<{ ok: true }>(`${rutaEnlaces(clientId, contactoId)}/${enlaceId}`);
 }

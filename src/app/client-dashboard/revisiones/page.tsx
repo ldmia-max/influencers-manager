@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 import {
   COOKIE_SESION_CLIENTE,
-  verificarSesionCliente,
 } from "@/lib/client-session";
+import { sesionClienteVigente } from "@/data-access/acceso-directo-cliente";
 import { revisionesPendientesDeCliente } from "@/data-access/campaigns";
 import {
   CAMPAIGN_STATUS_LABELS,
@@ -30,10 +30,16 @@ function formatearFecha(fecha: Date | null) {
     : null;
 }
 
+// Las sesiones abiertas con un enlace de acceso directo no aprueban:
+// ver src/data-access/acceso-directo-cliente.ts.
+const SOLO_LECTURA =
+  "Entraste con un enlace de acceso directo, que sirve para consultar. Para aprobar o rechazar, entra con tu usuario y contraseña.";
+
 const AVISOS: Record<string, string> = {
   "sin-pendientes":
     "Esa campaña ya no tiene nada pendiente de revisar. Es posible que alguien de tu equipo la haya respondido antes.",
   error: "No se pudo abrir la revisión. Vuelve a intentarlo en un momento.",
+  "solo-lectura": SOLO_LECTURA,
 };
 
 /**
@@ -50,7 +56,7 @@ async function Contenido({
 }) {
   const { aviso } = await searchParams;
   const almacen = await cookies();
-  const sesion = await verificarSesionCliente(
+  const sesion = await sesionClienteVigente(
     almacen.get(COOKIE_SESION_CLIENTE)?.value
   );
 
@@ -59,7 +65,11 @@ async function Contenido({
   }
 
   const campanas = await revisionesPendientesDeCliente(sesion.clientId, sesion.contactId);
-  const textoAviso = aviso ? AVISOS[aviso] : null;
+  const textoAviso = sesion.soloLectura
+    ? SOLO_LECTURA
+    : aviso
+      ? AVISOS[aviso]
+      : null;
 
   return (
     <>
@@ -135,6 +145,7 @@ async function Contenido({
                           cliente se quedaba sin camino de vuelta. Con
                           una pestana aparte cierra la revision y
                           encuentra su sesion donde la dejo. */}
+                      {!sesion.soloLectura && (
                       <Button asChild size="sm">
                         <a
                           href={`/api/client-portal/revisar/${c.id}`}
@@ -145,6 +156,7 @@ async function Contenido({
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       </Button>
+                      )}
                     </div>
                   </div>
                 </li>

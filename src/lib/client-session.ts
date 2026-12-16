@@ -36,6 +36,19 @@ export interface SesionCliente {
   contactId: string;
   /** Para saludarle por su nombre y firmar sus decisiones. */
   contactName: string;
+  /**
+   * Solo en sesiones abiertas con un enlace de acceso directo
+   * (EnlaceAccesoCliente). Cada pagina del portal vuelve a mirar ese
+   * enlace en la base: revocarlo echa tambien a quien ya entro.
+   */
+  enlaceId?: string;
+  /** Ver todas las campanas de la empresa, no solo aquellas en que figura. */
+  verTodas?: boolean;
+  /**
+   * Sin aprobar. Un enlace que se abre sin contrasena puede acabar
+   * reenviado, y aprobar es comprometer dinero a nombre de alguien.
+   */
+  soloLectura?: boolean;
 }
 
 /**
@@ -54,13 +67,16 @@ function clave(): Uint8Array {
   return new TextEncoder().encode(secreto);
 }
 
-export async function firmarSesionCliente(datos: SesionCliente): Promise<string> {
+export async function firmarSesionCliente(
+  datos: SesionCliente,
+  duracionSegundos: number = DURACION_SEGUNDOS
+): Promise<string> {
   return new SignJWT({ ...datos })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setIssuer("influencer-manager")
     .setAudience("client-portal")
-    .setExpirationTime(`${DURACION_SEGUNDOS}s`)
+    .setExpirationTime(`${Math.max(1, Math.floor(duracionSegundos))}s`)
     .sign(clave());
 }
 
@@ -82,8 +98,15 @@ export async function verificarSesionCliente(
       audience: "client-portal",
     });
 
-    const { clientId, companyName, email, contactId, contactName } =
-      payload as unknown as SesionCliente;
+    const {
+      clientId,
+      companyName,
+      email,
+      contactId,
+      contactName,
+      enlaceId,
+      verTodas,
+    } = payload as unknown as SesionCliente;
 
     // `contactId` se exige: una sesion firmada antes de que el acceso
     // fuera por persona no lo lleva, y sin el no se puede saber que
@@ -92,7 +115,23 @@ export async function verificarSesionCliente(
     // entrar, que es un formulario, no una perdida de datos.
     if (!clientId || !email || !contactId) return null;
 
-    return { clientId, companyName, email, contactId, contactName };
+    return {
+      clientId,
+      companyName,
+      email,
+      contactId,
+      contactName,
+      ...(enlaceId
+        ? {
+            enlaceId,
+            verTodas: verTodas === true,
+            // Una sesion de enlace es de solo lectura siempre, diga lo
+            // que diga el token: si alguna vez se emitiera sin la marca,
+            // no debe poder aprobar por eso.
+            soloLectura: true,
+          }
+        : {}),
+    };
   } catch {
     // Firma invalida, expirado, emisor distinto... todo es lo mismo
     // desde fuera: no hay sesion.

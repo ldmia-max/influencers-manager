@@ -185,3 +185,11 @@ export {
   submitApproval,
   getRejectedProfileDetails,
 } from "./campaign-approval";
+
+export {
+  crearEnlaceDeAcceso,
+  enlacesDeAccesoDeContacto,
+  revocarEnlaceDeAcceso,
+  abrirEnlaceDeAcceso,
+  sesionClienteVigente,
+} from "./acceso-directo-cliente";

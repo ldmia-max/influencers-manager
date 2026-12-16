@@ -41,3 +41,11 @@ export const clientAccessSchema = z.object({
 });
 
 export type ClientAccessPayload = z.infer<typeof clientAccessSchema>;
+
+/** Emitir un enlace de acceso directo al portal (sin contrasena). */
+export const enlaceAccesoDirectoSchema = z.object({
+  dias: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+  verTodas: z.boolean(),
+});
+
+export type EnlaceAccesoDirectoPayload = z.infer<typeof enlaceAccesoDirectoSchema>;

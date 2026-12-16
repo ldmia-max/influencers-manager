@@ -34,6 +34,8 @@ export const queryKeys = {
             [...queryKeys.clients.all, "detail", id] as const,
         access: (clientId: string) =>
             [...queryKeys.clients.detail(clientId), "access"] as const,
+        enlacesDirectos: (clientId: string, contactoId: string) =>
+            [...queryKeys.clients.detail(clientId), "enlaces-directos", contactoId] as const,
     },
 
     // =========================================================================
