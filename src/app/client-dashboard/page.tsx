@@ -70,8 +70,11 @@ async function ContenidoPortal() {
             <ul className="divide-y divide-gray-100">
               {campaigns.map((campaign) => (
                 <li key={campaign.id} className="py-4 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
+                  {/* Sin flex-wrap: con una descripcion larga el bloque de la
+                      derecha bajaba a otra linea. El texto ocupa lo que
+                      sobra y el estado y lo contratado no se encogen. */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
                       {/* Enlace a los resultados: links publicados y su
                           impacto. La pagina vuelve a comprobar que la
                           campana sea de este cliente. */}
@@ -105,7 +108,7 @@ async function ContenidoPortal() {
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="flex shrink-0 flex-col items-end gap-2">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                           CAMPAIGN_STATUS_COLORS[campaign.status] ??
