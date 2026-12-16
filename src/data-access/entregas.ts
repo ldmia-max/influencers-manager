@@ -431,7 +431,12 @@ export async function registrarEntrega(datos: {
  */
 export async function registrarCifrasReportadas(
   entregaId: string,
-  cifras: { vistas?: number | null; interacciones?: number | null },
+  cifras: {
+    vistas?: number | null;
+    interacciones?: number | null;
+    meGusta?: number | null;
+    comentarios?: number | null;
+  },
   usuarioId: string
 ) {
   const valida = (valor: number | null | undefined, nombre: string) => {
@@ -442,8 +447,15 @@ export async function registrarCifrasReportadas(
   };
   valida(cifras.vistas, "Las vistas");
   valida(cifras.interacciones, "Las interacciones");
+  valida(cifras.meGusta, "Los me gusta");
+  valida(cifras.comentarios, "Los comentarios");
 
-  if (cifras.vistas == null && cifras.interacciones == null) {
+  if (
+    cifras.vistas == null &&
+    cifras.interacciones == null &&
+    cifras.meGusta == null &&
+    cifras.comentarios == null
+  ) {
     throw new ValidationError("Indica al menos una cifra");
   }
 
@@ -473,13 +485,27 @@ export async function registrarCifrasReportadas(
     : !entrega.campaignService.esCombo &&
       (entrega.campaignService.profileService?.serviceType.esEfimero ?? false);
 
-  // En un formato con enlace las cifras las lee Apify. Dejar escribirlas
-  // a mano crearia dos verdades para el mismo contenido.
-  if (!esEfimero) {
+  // Una historia no se desglosa: su autor ve respuestas y reacciones en
+  // un solo numero, asi que pedirle me gusta y comentarios por separado
+  // seria pedir algo que nadie tiene delante.
+  if (esEfimero && (cifras.meGusta != null || cifras.comentarios != null)) {
     throw new ValidationError(
-      "Este formato tiene enlace: sus métricas se leen de la plataforma."
+      "Una historia no desglosa me gusta y comentarios: anota sus interacciones."
     );
   }
+  // Y una publicacion con enlace si se desglosa: un total suelto no diria
+  // cuantos fueron me gusta y cuantos comentarios.
+  if (!esEfimero && cifras.interacciones != null) {
+    throw new ValidationError(
+      "Esta publicación desglosa sus interacciones: anota me gusta y comentarios."
+    );
+  }
+  // Las publicaciones CON enlace tambien admiten cifras a mano. Las lee
+  // Apify, pero cuando Apify no puede leerlas —sin credito, la cuenta
+  // privada, un actor caido— la campana se quedaba sin datos y el
+  // informe al cliente con ellos. Lo anotado entra como una captura mas,
+  // REPORTADA, de modo que se ve que lo dijo una persona; y si Apify
+  // vuelve a leerla, su captura es mas reciente y manda.
 
   // La cifra que NO se anota ahora se arrastra de la ultima captura.
   //
@@ -491,21 +517,43 @@ export async function registrarCifrasReportadas(
   const ultima = await prisma.campaignEntregaMetrica.findFirst({
     where: { entregaId },
     orderBy: { capturadoEn: "desc" },
-    select: { vistas: true, interacciones: true },
+    select: {
+      vistas: true,
+      interacciones: true,
+      meGusta: true,
+      comentarios: true,
+      compartidos: true,
+      reposteos: true,
+      guardados: true,
+    },
   });
+  const nueva = (valor: number | null | undefined, anterior: number | null | undefined) =>
+    valor != null ? Math.round(valor) : (anterior ?? null);
 
   return prisma.campaignEntregaMetrica.create({
     data: {
       entregaId,
-      vistas: cifras.vistas != null ? Math.round(cifras.vistas) : ultima?.vistas ?? null,
-      interacciones:
-        cifras.interacciones != null
-          ? Math.round(cifras.interacciones)
-          : ultima?.interacciones ?? null,
+      vistas: nueva(cifras.vistas, ultima?.vistas),
+      interacciones: nueva(cifras.interacciones, ultima?.interacciones),
+      meGusta: nueva(cifras.meGusta, ultima?.meGusta),
+      comentarios: nueva(cifras.comentarios, ultima?.comentarios),
+      // Lo que no se escribe aqui tambien se arrastra: sin esto, anotar
+      // las vistas de un TikTok borraria de la grafica los compartidos
+      // y reposteos que Apify si habia leido.
+      compartidos: ultima?.compartidos ?? null,
+      reposteos: ultima?.reposteos ?? null,
+      guardados: ultima?.guardados ?? null,
       origen: "REPORTADA",
       reportadaPorId: usuarioId,
     },
-    select: { id: true, vistas: true, interacciones: true, capturadoEn: true },
+    select: {
+      id: true,
+      vistas: true,
+      interacciones: true,
+      meGusta: true,
+      comentarios: true,
+      capturadoEn: true,
+    },
   });
 }
 

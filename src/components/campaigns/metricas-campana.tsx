@@ -809,10 +809,10 @@ export function MetricasCampana({
                     ? "1 publicación"
                     : `${datos.reportadas} publicaciones`}
                 </strong>{" "}
-                {datos.reportadas === 1 ? "aporta" : "aportan"} cifras reportadas
-                por el creador, no leídas de la plataforma: son historias o
-                directos, cuyas vistas solo ve su autor. Cuentan en los totales,
-                pero no están verificadas.
+                {datos.reportadas === 1 ? "aporta" : "aportan"} cifras anotadas a
+                mano, no leídas de la plataforma: historias o directos, cuyas
+                vistas solo ve su autor, o publicaciones que Apify no pudo leer.
+                Cuentan en los totales, pero no están verificadas.
               </p>
             )}
 
@@ -1116,10 +1116,10 @@ export function MetricasCampana({
                                             onClick={() => setEditando(pieza)}
                                             title={
                                               pieza.esEfimero
-                                                ? "Anotar vistas e interacciones"
+                                                ? "Editar vistas e interacciones"
                                                 : pieza.admiteReposteos
-                                                  ? "Anotar alcance, compartidos y reposteos"
-                                                  : "Anotar alcance y compartidos"
+                                                  ? "Editar vistas, me gusta, comentarios, compartidos, reposteos y alcance"
+                                                  : "Editar vistas, me gusta, comentarios, compartidos y alcance"
                                             }
                                             className="rounded p-1 text-gray-400 hover:bg-accent/10 hover:text-gray-700"
                                           >
@@ -1322,6 +1322,8 @@ function ModalCifras({
   const [reposteos, setReposteos] = useState("");
   const [vistas, setVistas] = useState("");
   const [interacciones, setInteracciones] = useState("");
+  const [meGusta, setMeGusta] = useState("");
+  const [comentarios, setComentarios] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [abiertaPara, setAbiertaPara] = useState<string | null>(null);
@@ -1337,16 +1339,21 @@ function ModalCifras({
     setInteracciones(
       pieza.interacciones !== null ? String(pieza.interacciones) : ""
     );
+    setMeGusta(pieza.meGusta !== null ? String(pieza.meGusta) : "");
+    setComentarios(pieza.comentarios !== null ? String(pieza.comentarios) : "");
     setError(null);
   }
 
   const admiteAlcance = !!pieza && pieza.admiteAlcance && !pieza.esEfimero;
   const admiteReposteos = !!pieza && pieza.admiteReposteos;
   const nombreDelAlcance = nombreDelAlcanceEn(pieza?.plataforma);
-  // Vistas e interacciones a mano solo donde no hay scraper que las lea.
-  // En una publicacion con enlace las mide Apify, y escribirlas aqui
-  // crearia dos verdades para el mismo contenido.
-  const admiteCifrasPropias = !!pieza && pieza.esEfimero;
+  // Las cifras de la publicacion se anotan siempre: en una historia
+  // porque nadie mas que su autor las ve, y en una con enlace porque
+  // Apify no siempre consigue leerlas. Lo escrito entra como captura
+  // REPORTADA y, si Apify vuelve a leer, su captura es mas nueva y manda.
+  // Una historia trae un solo numero de interacciones; una con enlace,
+  // me gusta y comentarios por separado.
+  const esEfimero = !!pieza && pieza.esEfimero;
 
   // Vacio significa "sin dato", que es distinto de cero: borrar la
   // casilla retira la cifra en vez de afirmar que nadie lo compartio.
@@ -1365,20 +1372,30 @@ function ModalCifras({
       ...(admiteReposteos ? { reposteos: aNumero(reposteos) } : {}),
     };
 
-    // Vistas e interacciones van por otro camino: no corrigen la
+    // Las cifras de la publicacion van por otro camino: no corrigen la
     // captura anterior, anaden una. Vacio aqui no retira la cifra, la
-    // deja como estaba, porque una historia se mira varios dias y
-    // borrarla al anotar solo la otra seria perder lo que ya se sabia.
-    const vistasNuevas = admiteCifrasPropias ? aNumero(vistas) : null;
-    const interNuevas = admiteCifrasPropias ? aNumero(interacciones) : null;
-    const cambioVistas = admiteCifrasPropias && vistasNuevas !== pieza.vistas;
-    const cambioInter =
-      admiteCifrasPropias && interNuevas !== pieza.interacciones;
+    // deja como estaba: borrarla al anotar solo otra seria perder lo que
+    // ya se sabia. Solo viaja lo que cambio y tiene valor.
+    const deCaptura: Record<string, { nuevo: number | null; actual: number | null }> =
+      esEfimero
+        ? {
+            vistas: { nuevo: aNumero(vistas), actual: pieza.vistas },
+            interacciones: { nuevo: aNumero(interacciones), actual: pieza.interacciones },
+          }
+        : {
+            vistas: { nuevo: aNumero(vistas), actual: pieza.vistas },
+            meGusta: { nuevo: aNumero(meGusta), actual: pieza.meGusta },
+            comentarios: { nuevo: aNumero(comentarios), actual: pieza.comentarios },
+          };
+    const cambios = Object.fromEntries(
+      Object.entries(deCaptura)
+        .filter(([, v]) => v.nuevo !== null && v.nuevo !== v.actual)
+        .map(([k, v]) => [k, v.nuevo as number])
+    );
 
     if (
       Object.values(cuerpo).some((v) => Number.isNaN(v)) ||
-      Number.isNaN(vistasNuevas) ||
-      Number.isNaN(interNuevas)
+      Object.values(deCaptura).some((v) => Number.isNaN(v.nuevo))
     ) {
       setError("Escribe números enteros, o deja la casilla vacía.");
       return;
@@ -1393,18 +1410,21 @@ function ModalCifras({
         reposteosReportados: number | null;
       }>(`/api/campaigns/${campaignId}/entregas/${pieza.entregaId}/cifras`, cuerpo);
 
-      let anotadas: Pick<CifrasAMano, "vistas" | "interacciones"> = {};
-      if (cambioVistas || cambioInter) {
-        const captura = await registrarCifras(campaignId, pieza.entregaId, {
-          ...(cambioVistas ? { vistas: vistasNuevas } : {}),
-          ...(cambioInter ? { interacciones: interNuevas } : {}),
-        });
-        // La captura responde con las dos cifras ya fundidas: la que no
-        // se tocó viene arrastrada de la anterior.
-        anotadas = {
-          vistas: captura.vistas,
-          interacciones: captura.interacciones,
-        };
+      let anotadas: Pick<
+        CifrasAMano,
+        "vistas" | "interacciones" | "meGusta" | "comentarios"
+      > = {};
+      if (Object.keys(cambios).length > 0) {
+        const captura = await registrarCifras(campaignId, pieza.entregaId, cambios);
+        // La captura responde con las cifras ya fundidas: las que no se
+        // tocaron vienen arrastradas de la anterior.
+        anotadas = esEfimero
+          ? { vistas: captura.vistas, interacciones: captura.interacciones }
+          : {
+              vistas: captura.vistas,
+              meGusta: captura.meGusta,
+              comentarios: captura.comentarios,
+            };
       }
 
       onGuardado(pieza.entregaId, {
@@ -1430,15 +1450,17 @@ function ModalCifras({
             Cifras de la publicación
           </DialogTitle>
           <DialogDescription>
-            {pieza?.formato ?? pieza?.plataforma} de {pieza?.influencer}. Son las
-            cifras que la red no publica y solo aparecen en el panel del creador.
+            {pieza?.formato ?? pieza?.plataforma} de {pieza?.influencer}.{" "}
+            {esEfimero
+              ? "Son las cifras que solo ve el creador en su panel."
+              : "Las casillas traen lo que hay ahora; corrige o completa lo que Apify no pudo leer."}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           {/* En una historia o un directo, estas dos son LAS cifras: no
               hay enlace que medir, solo lo que ve su autor en su panel. */}
-          {admiteCifrasPropias && (
+          {pieza && (
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="vistas">Vistas</Label>
@@ -1447,9 +1469,36 @@ function ModalCifras({
                   inputMode="numeric"
                   value={vistas}
                   onChange={(e) => setVistas(e.target.value)}
-                  placeholder="Las que muestra el panel del creador"
+                  placeholder={
+                    esEfimero
+                      ? "Las que muestra el panel del creador"
+                      : "Las que muestra la publicación"
+                  }
                 />
               </div>
+              {!esEfimero && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="me-gusta">Me gusta</Label>
+                    <Input
+                      id="me-gusta"
+                      inputMode="numeric"
+                      value={meGusta}
+                      onChange={(e) => setMeGusta(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comentarios">Comentarios</Label>
+                    <Input
+                      id="comentarios"
+                      inputMode="numeric"
+                      value={comentarios}
+                      onChange={(e) => setComentarios(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+              {esEfimero && (
               <div className="space-y-1.5">
                 <Label htmlFor="interacciones">Interacciones</Label>
                 <Input
@@ -1464,6 +1513,7 @@ function ModalCifras({
                   reacciones en una sola cifra.
                 </p>
               </div>
+              )}
             </>
           )}
           {admiteAlcance && (
@@ -1517,14 +1567,15 @@ function ModalCifras({
             Deja vacíos compartidos o reposteos para retirar su cifra. Lo que
             escribas aquí manda sobre lo que mida el refresco automático.
           </p>
-          {admiteCifrasPropias && (
-            <p className="text-xs text-gray-500">
-              Las vistas y las interacciones se guardan como una medición nueva,
-              no corrigen la anterior: una historia se ve durante horas y cada
-              consulta es un dato más. Manda la última. Si dejas una vacía,
-              conserva el valor que ya tenía.
-            </p>
-          )}
+          <p className="text-xs text-gray-500">
+            {esEfimero
+              ? "Las vistas y las interacciones"
+              : "Las vistas, me gusta y comentarios"}{" "}
+            se guardan como una medición nueva, marcada como reportada a mano;
+            no corrigen la anterior. Manda la última
+            {esEfimero ? "" : ", así que si Apify vuelve a leer la publicación, su lectura sustituirá a lo que escribas"}
+            . Si dejas una vacía, conserva el valor que ya tenía.
+          </p>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
 

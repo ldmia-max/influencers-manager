@@ -67,12 +67,19 @@ export function descartarInfluencer(campaignId: string, campaignProfileId: strin
 export function registrarCifras(
   campaignId: string,
   entregaId: string,
-  cifras: { vistas?: number | null; interacciones?: number | null }
+  cifras: {
+    vistas?: number | null;
+    interacciones?: number | null;
+    meGusta?: number | null;
+    comentarios?: number | null;
+  }
 ) {
   return apiPost<{
     id: string;
     vistas: number | null;
     interacciones: number | null;
+    meGusta: number | null;
+    comentarios: number | null;
     capturadoEn: string;
   }>(`/api/campaigns/${campaignId}/entregas/${entregaId}/vistas`, cifras);
 }

@@ -117,6 +117,9 @@ export type CifrasAMano = {
    */
   vistas?: number | null;
   interacciones?: number | null;
+  /** Solo en publicaciones con enlace, y solo si se acaban de anotar. */
+  meGusta?: number | null;
+  comentarios?: number | null;
 };
 
 /**
@@ -292,13 +295,23 @@ export function fundirPiezas(
       esEfimero: pub.esEfimero,
       admiteReposteos,
       esExtra: pub.esExtra,
-      origen: c?.origen ?? "MEDIDA",
+      // Lo recien anotado es una captura REPORTADA aunque el servidor
+      // todavia no la haya devuelto.
+      origen:
+        local &&
+        (local.vistas !== undefined ||
+          local.interacciones !== undefined ||
+          local.meGusta !== undefined ||
+          local.comentarios !== undefined)
+          ? "REPORTADA"
+          : (c?.origen ?? "MEDIDA"),
       // Lo que se acaba de anotar manda sobre la ultima captura: la
       // captura nueva ya esta en la base, pero el servidor no repinta
       // de forma fiable en produccion.
       vistas: local?.vistas !== undefined ? local.vistas : (c?.vistas ?? null),
-      meGusta: c?.meGusta ?? null,
-      comentarios: c?.comentarios ?? null,
+      meGusta: local?.meGusta !== undefined ? local.meGusta : (c?.meGusta ?? null),
+      comentarios:
+        local?.comentarios !== undefined ? local.comentarios : (c?.comentarios ?? null),
       interacciones:
         local?.interacciones !== undefined
           ? local.interacciones

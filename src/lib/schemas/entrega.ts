@@ -46,10 +46,17 @@ export const cifrasReportadasSchema = z
   .object({
     vistas: cifra.nullish(),
     interacciones: cifra.nullish(),
+    meGusta: cifra.nullish(),
+    comentarios: cifra.nullish(),
   })
-  .refine((v) => v.vistas != null || v.interacciones != null, {
-    message: "Indica al menos una cifra",
-  });
+  .refine(
+    (v) =>
+      v.vistas != null ||
+      v.interacciones != null ||
+      v.meGusta != null ||
+      v.comentarios != null,
+    { message: "Indica al menos una cifra" }
+  );
 
 export const actualizarEntregaSchema = z
   .object({

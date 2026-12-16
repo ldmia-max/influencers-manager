@@ -13,8 +13,9 @@ interface RouteParams {
 /**
  * POST /api/campaigns/[id]/entregas/[entregaId]/vistas
  *
- * Anota las cifras que reporto el creador de una historia o un directo:
- * sus vistas, sus interacciones, o las dos.
+ * Anota cifras a mano: en una historia o un directo, sus vistas y sus
+ * interacciones; en una publicacion con enlace, sus vistas, me gusta y
+ * comentarios —para cuando Apify no consigue leerlas—.
  *
  * Es POST y no PATCH porque no corrige nada: anade una captura mas, igual
  * que hace el refresco automatico. Una historia se mira durante horas, y
@@ -32,7 +33,12 @@ export async function POST(req: Request, { params }: RouteParams) {
 
     const metrica = await registrarCifrasReportadas(
       entregaId,
-      { vistas: body.vistas, interacciones: body.interacciones },
+      {
+        vistas: body.vistas,
+        interacciones: body.interacciones,
+        meGusta: body.meGusta,
+        comentarios: body.comentarios,
+      },
       sesion.userId
     );
 
