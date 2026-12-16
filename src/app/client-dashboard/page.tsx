@@ -115,10 +115,17 @@ async function ContenidoPortal() {
                         {CAMPAIGN_STATUS_LABELS[campaign.status] ??
                           campaign.status}
                       </span>
-                      <span className="whitespace-nowrap text-sm font-medium text-gray-900">
-                        ${formatNumber(campaign.budget.split(".")[0])}{" "}
-                        {campaign.currency}
-                      </span>
+                      {/* Lo realmente invertido, no el presupuesto: la
+                          misma cifra que "Contratado" en los resultados. */}
+                      <div className="text-right">
+                        <span className="block text-xs text-gray-500">
+                          Contratado
+                        </span>
+                        <span className="whitespace-nowrap text-sm font-medium text-gray-900">
+                          ${formatNumber(String(campaign.totalContratado))}{" "}
+                          {campaign.currency}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </li>

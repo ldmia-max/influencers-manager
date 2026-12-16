@@ -1213,13 +1213,48 @@ export async function getCampaignsForClientPortal(
       // Solo los que siguen contratados: al cliente no le sirve un
       // recuento que incluya a quien ya se retiro de la campana.
       _count: { select: { profiles: { where: { participacion: "ACTIVO" } } } },
+      // Para calcular lo contratado aqui dentro. Ni el margen ni los
+      // precios base salen de esta funcion: solo el total ya con margen.
+      markupPercentage: true,
+      profiles: {
+        where: { participacion: "ACTIVO" },
+        select: {
+          platforms: {
+            select: {
+              services: { select: { basePrice: true, quantity: true } },
+            },
+          },
+        },
+      },
     },
   });
 
-  return campaigns.map((campaign) => ({
+  return campaigns.map(({ markupPercentage, profiles, _count, ...campaign }) => ({
     ...campaign,
     budget: campaign.budget.toString(),
-    totalProfiles: campaign._count.profiles,
+    totalProfiles: _count.profiles,
+    // Lo mismo que "Contratado" en la pagina de resultados del portal:
+    // cada formato redondeado con margen, solo perfiles ACTIVO. Si
+    // cambia la regla alli, tiene que cambiar aqui tambien.
+    totalContratado: profiles.reduce(
+      (suma, cp) =>
+        suma +
+        cp.platforms.reduce(
+          (s, cpp) =>
+            s +
+            cpp.services.reduce(
+              (t, cs) =>
+                t +
+                Math.round(
+                  calculateMarkupPrice(Number(cs.basePrice), markupPercentage) *
+                    cs.quantity
+                ),
+              0
+            ),
+          0
+        ),
+      0
+    ),
   }));
 }
 
