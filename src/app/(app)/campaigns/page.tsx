@@ -13,13 +13,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Pagination } from "@/components/ui/pagination";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
-import { Eye, Megaphone, MoreVertical, Pencil } from "lucide-react";
 import { formatNumber, formatCompactNumber, calculateReach } from "@/lib/format";
 import {
   CAMPAIGN_STATUS_LABELS,
@@ -29,11 +22,14 @@ import { getCachedReachRanges } from "@/lib/cache";
 import { CampaignStatus } from "@prisma/client";
 import { exigePropiedadParaLeer, type Rol, puede } from "@/lib/permissions";
 import { calcularTotalCampana, periodoDeCampana, periodoLegible } from "@/lib/campaign-utils";
-import { FiltroMesCampana } from "@/components/campaigns/filtro-mes-campana";
+import { FiltrosCampanas } from "@/components/campaigns/filtros-campanas";
+import { EnlaceCampana } from "@/components/campaigns/enlace-campana";
 
 interface SearchParams {
   search?: string;
   clientId?: string;
+  /** Un contacto que figura en la campana, sea o no el principal. */
+  contactId?: string;
   status?: string;
   /** Mes de imputacion, "YYYY-MM". */
   periodo?: string;
@@ -74,6 +70,13 @@ export default async function CampaignsPage({
     return { anio, mes };
   })();
 
+  // Un estado que no existe no debe romper la consulta: se ignora.
+  const estadoFiltrado = Object.values(CampaignStatus).includes(
+    params.status as CampaignStatus
+  )
+    ? (params.status as CampaignStatus)
+    : null;
+
   const where = {
     AND: [
       verTodas ? {} : { createdById: session?.user.id },
@@ -98,7 +101,13 @@ export default async function CampaignsPage({
       // Filtro por cliente
       params.clientId ? { clientId: params.clientId } : {},
       // Filtro por status
-      params.status ? { status: params.status as CampaignStatus } : {},
+      estadoFiltrado ? { status: estadoFiltrado } : {},
+      // Filtro por contacto: cualquiera que figure en la campana, no
+      // solo el principal. Quien aprueba sale de CampaignContact, y el
+      // principal tiene ahi su propia fila.
+      params.contactId
+        ? { contacts: { some: { clientContactId: params.contactId } } }
+        : {},
       // Filtro por el mes al que se imputa la campana. Es el mes con
       // cuyo presupuesto se paga, no el de las fechas de ejecucion.
       periodoFiltrado
@@ -117,7 +126,7 @@ export default async function CampaignsPage({
    */
   const alcanceVisible = verTodas ? {} : { createdById: session?.user.id };
 
-  const [campaigns, total, reachRanges, periodos] = await Promise.all([
+  const [campaigns, total, reachRanges, periodos, clientesVisibles, contactosVisibles] = await Promise.all([
     prisma.campaign.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -158,6 +167,25 @@ export default async function CampaignsPage({
       select: { anio: true, mes: true },
       distinct: ["anio", "mes"],
       orderBy: [{ anio: "desc" }, { mes: "desc" }],
+    }),
+    // Igual que los meses: solo clientes y contactos con alguna campana
+    // que esta persona pueda ver, para no ofrecer filtros que siempre
+    // devuelven una lista vacia.
+    prisma.client.findMany({
+      where: { campaigns: { some: alcanceVisible } },
+      select: { id: true, companyName: true },
+      orderBy: { companyName: "asc" },
+    }),
+    prisma.clientContact.findMany({
+      where: { campanasQueAprueba: { some: { campaign: alcanceVisible } } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        clientId: true,
+        client: { select: { companyName: true } },
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     }),
   ]);
 
@@ -228,26 +256,46 @@ export default async function CampaignsPage({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Fuera del condicional a proposito: si el filtro deja la
-              lista vacia, el desplegable tiene que seguir ahi para
-              poder volver a otro mes. */}
-          {periodos.length > 0 && (
-            <FiltroMesCampana
-              periodos={periodos.map((p) => periodoDeCampana(p.anio, p.mes))}
-            />
-          )}
+          {/* Fuera del condicional a proposito: si un filtro deja la
+              lista vacia, los desplegables tienen que seguir ahi para
+              poder quitarlo. */}
+          <FiltrosCampanas
+            clientes={clientesVisibles.map((c) => ({
+              id: c.id,
+              nombre: c.companyName,
+            }))}
+            contactos={contactosVisibles.map((c) => ({
+              id: c.id,
+              nombre: `${c.firstName} ${c.lastName}`.trim(),
+              clientId: c.clientId,
+              empresa: c.client.companyName,
+            }))}
+            periodos={periodos.map((p) => periodoDeCampana(p.anio, p.mes))}
+            // PENDING no se ofrece: ya no se usa y su etiqueta repetiria
+            // la de DRAFT.
+            estados={Object.values(CampaignStatus)
+              .filter((e) => e !== CampaignStatus.PENDING)
+              .map((e) => ({
+                valor: e,
+                etiqueta: CAMPAIGN_STATUS_LABELS[e] ?? e,
+              }))}
+          />
 
           {campaignsWithTotals.length === 0 ? (
             <p className="text-gray-500 text-center py-8">
-              {periodoFiltrado
-                ? "No hay campañas en ese mes."
-                : "No hay campañas creadas aún."}{" "}
-              <Link
-                href="/campaigns/new"
-                className="text-blue-600 hover:underline"
-              >
-                Crea tu primera campaña
-              </Link>
+              {params.clientId || params.contactId || periodoFiltrado || estadoFiltrado ? (
+                "No hay campañas con esos filtros."
+              ) : (
+                <>
+                  No hay campañas creadas aún.{" "}
+                  <Link
+                    href="/campaigns/new"
+                    className="text-blue-600 hover:underline"
+                  >
+                    Crea tu primera campaña
+                  </Link>
+                </>
+              )}
             </p>
           ) : (
             <>
@@ -263,7 +311,6 @@ export default async function CampaignsPage({
                     <TableHead>Alcance</TableHead>
                     <TableHead>Perfiles</TableHead>
                     <TableHead>Estado</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -274,10 +321,7 @@ export default async function CampaignsPage({
                     return (
                       <TableRow key={campaign.id}>
                         <TableCell className="font-medium">
-                          <div className="flex items-center gap-2">
-                            <Megaphone className="h-4 w-4 text-gray-400" />
-                            {campaign.name}
-                          </div>
+                          <EnlaceCampana id={campaign.id} nombre={campaign.name} />
                         </TableCell>
                         <TableCell>{campaign.client.companyName}</TableCell>
                         <TableCell>
@@ -324,55 +368,6 @@ export default async function CampaignsPage({
                             {CAMPAIGN_STATUS_LABELS[campaign.status] ||
                               campaign.status}
                           </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {/* El detalle se abre desde este menu y no desde
-                              un enlace suelto en la fila.
-
-                              Con el enlace a la vista, el router lo
-                              precarga solo —al entrar en pantalla o al
-                              pasar el raton— y esa precarga dejaba la
-                              navegacion muerta: el clic no llevaba a
-                              ninguna parte y en la red solo se veia un
-                              200 que no pintaba nada. Dentro del menu el
-                              enlace no existe hasta que se abre, asi que
-                              no hay precarga que pueda envenenarse y el
-                              clic navega en frio. */}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                aria-label={`Acciones de ${campaign.name}`}
-                              >
-                                <MoreVertical className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem asChild>
-                                <Link
-                                  href={`/campaigns/${campaign.id}`}
-                                  prefetch={false}
-                                  className="flex items-center gap-2"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                  Ver Detalle
-                                </Link>
-                              </DropdownMenuItem>
-                              {campaign.status === "DRAFT" && (
-                                <DropdownMenuItem asChild>
-                                  <Link
-                                    href={`/campaigns/${campaign.id}/edit`}
-                                    prefetch={false}
-                                    className="flex items-center gap-2"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                    Editar
-                                  </Link>
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
                         </TableCell>
                       </TableRow>
                     );
