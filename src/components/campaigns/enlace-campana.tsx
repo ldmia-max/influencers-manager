@@ -21,7 +21,7 @@ export function EnlaceCampana({ id, nombre }: { id: string; nombre: string }) {
     <Link
       href={`/campaigns/${id}`}
       prefetch={false}
-      className="flex items-center gap-2 text-gray-900 hover:text-blue-700 hover:underline"
+      className="flex items-center gap-2 text-gray-900 hover:text-black"
     >
       <IconoEstado />
       {nombre}
