@@ -5,9 +5,21 @@ import { Building2, CalendarDays, Check, Loader2, Pencil, Trash2, X } from "luci
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PriceInput } from "@/components/ui/price-input";
+import { Input } from "@/components/ui/input";
 import { formatNumber } from "@/lib/format";
 import { apiDelete, apiPatch } from "@/services/api";
 import type { ContratacionUgcVista } from "@/data-access/ugc";
+
+/** "YYYY-MM-DD" de una fecha en Bogota, que es lo que espera <input type="date">. */
+function diaBogota(fecha: string | Date) {
+  return new Date(fecha).toLocaleDateString("en-CA", {
+    timeZone: "America/Bogota",
+  });
+}
+
+function hoyEnBogota() {
+  return diaBogota(new Date());
+}
 
 /**
  * Una contratacion UGC: quien, cuando, para que cliente y por cuanto.
@@ -27,6 +39,8 @@ export function TarjetaContratacionUgc({
 }) {
   const [editando, setEditando] = useState<string | null>(null);
   const [precio, setPrecio] = useState("");
+  const [editandoFecha, setEditandoFecha] = useState(false);
+  const [nuevaFecha, setNuevaFecha] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +60,20 @@ export function TarjetaContratacionUgc({
       window.location.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo cambiar el precio");
+      setOcupado(false);
+    }
+  };
+
+  const guardarFecha = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      await apiPatch(`/api/ugc/${c.id}/fecha`, { fecha: nuevaFecha });
+      // La fecha mueve la carta de sitio en la lista, el ano en General y
+      // el grupo de /pagos: se recarga entera.
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo cambiar la fecha");
       setOcupado(false);
     }
   };
@@ -76,47 +104,83 @@ export function TarjetaContratacionUgc({
     timeZone: "America/Bogota",
   });
 
+  // Una fila por contratacion: perfil y fecha, cliente, formatos, valor y
+  // acciones. En pantallas estrechas las celdas se apilan.
   return (
     <Card className="gap-0 py-0">
-      <CardContent className="space-y-3 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar className="h-10 w-10 shrink-0">
-              {c.foto && <AvatarImage src={c.foto} alt={c.perfil} />}
-              <AvatarFallback>{c.perfil.slice(0, 2).toUpperCase()}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <p className="truncate font-medium text-gray-900">{c.perfil}</p>
+      <CardContent className="flex flex-col gap-3 p-4 md:grid md:grid-cols-[minmax(0,15rem)_minmax(0,12rem)_minmax(0,1fr)_7rem_1.25rem] md:items-center md:gap-6 md:py-3">
+        {/* Perfil y fecha */}
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar className="h-10 w-10 shrink-0">
+            {c.foto && <AvatarImage src={c.foto} alt={c.perfil} />}
+            <AvatarFallback>{c.perfil.slice(0, 2).toUpperCase()}</AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="truncate font-medium text-gray-900">{c.perfil}</p>
+            {editandoFecha ? (
+              <span className="mt-0.5 flex items-center gap-1">
+                <Input
+                  type="date"
+                  value={nuevaFecha}
+                  max={hoyEnBogota()}
+                  onChange={(e) => setNuevaFecha(e.target.value)}
+                  className="h-7 w-36 text-xs"
+                />
+                <button
+                  type="button"
+                  title="Guardar fecha"
+                  className="text-violet-700 hover:text-violet-900 disabled:opacity-40"
+                  disabled={ocupado || !nuevaFecha}
+                  onClick={guardarFecha}
+                >
+                  {ocupado ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  title="Cancelar"
+                  className="text-gray-400 hover:text-gray-700"
+                  onClick={() => setEditandoFecha(false)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            ) : (
               <p className="flex items-center gap-1 text-xs text-gray-500">
                 <CalendarDays className="h-3.5 w-3.5" />
                 {fecha}
+                {puedeEditar && (
+                  <button
+                    type="button"
+                    title="Cambiar la fecha de contratación"
+                    className="ml-0.5 text-gray-400 hover:text-violet-700"
+                    onClick={() => {
+                      setError(null);
+                      setNuevaFecha(diaBogota(c.contratadoEn));
+                      setEditandoFecha(true);
+                    }}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                )}
               </p>
-            </div>
+            )}
           </div>
-          {borrable && (
-            <button
-              type="button"
-              title="Eliminar contratación"
-              className="text-gray-400 hover:text-red-600 disabled:opacity-40"
-              disabled={ocupado}
-              onClick={borrar}
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="flex min-w-0 items-center gap-1 text-gray-600">
-            <Building2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{c.cliente}</span>
+        {/* Cliente */}
+        <span className="flex min-w-0 items-center gap-1 text-sm text-gray-600">
+          <Building2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate" title={c.cliente}>
+            {c.cliente}
           </span>
-          <span className="whitespace-nowrap font-semibold text-gray-900">
-            ${formatNumber(Math.round(c.valor))}
-          </span>
-        </div>
+        </span>
 
-        <ul className="space-y-1 border-t pt-2 text-xs text-gray-600">
+        {/* Formatos */}
+        <ul className="min-w-0 space-y-1 text-xs text-gray-600">
           {c.servicios.map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate" title={s.descripcion}>
@@ -179,7 +243,29 @@ export function TarjetaContratacionUgc({
           ))}
         </ul>
 
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {/* Valor */}
+        <span className="whitespace-nowrap font-semibold text-gray-900 tabular-nums md:text-right">
+          ${formatNumber(Math.round(c.valor))}
+        </span>
+
+        {/* Acciones */}
+        <div className="flex justify-end">
+          {borrable && (
+            <button
+              type="button"
+              title="Eliminar contratación"
+              className="text-gray-400 hover:text-red-600 disabled:opacity-40"
+              disabled={ocupado}
+              onClick={borrar}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {error && (
+          <p className="text-xs text-red-600 md:col-span-5">{error}</p>
+        )}
       </CardContent>
     </Card>
   );

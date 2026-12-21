@@ -152,5 +152,6 @@ export const ACCIONES = {
   /// paga contabilidad.
   ugcContratado: "ugc.contracted",
   ugcRepreciado: "ugc.service_price_changed",
+  ugcFechaCambiada: "ugc.date_changed",
   ugcEliminado: "ugc.deleted",
 } as const;

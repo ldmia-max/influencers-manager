@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { mesLegible } from "@/lib/pagos";
 import {
   Select,
   SelectContent,
@@ -91,17 +92,22 @@ export function FiltroAnioUgc({
   );
 }
 
-/** UGC y Cliente, para las cartas y los pagos. */
+/** UGC, Cliente y Mes, para las cartas y los pagos. */
 export function FiltrosContratacionesUgc({
   perfiles,
   clientes,
+  meses,
   perfilActual,
   clienteActual,
+  mesActual,
 }: {
   perfiles: { id: string; nombre: string }[];
   clientes: { id: string; nombre: string }[];
+  /** "YYYY-MM", solo los que tienen contrataciones. */
+  meses: string[];
   perfilActual: string | null;
   clienteActual: string | null;
+  mesActual: string | null;
 }) {
   const aplicar = useAplicar();
   return (
@@ -122,12 +128,20 @@ export function FiltrosContratacionesUgc({
         ancho="w-56"
         onCambio={(v) => aplicar({ cliente: v })}
       />
-      {(perfilActual || clienteActual) && (
+      <Filtro
+        etiqueta="Mes"
+        valor={mesActual}
+        todos="Todos los meses"
+        opciones={meses.map((m) => ({ id: m, nombre: mesLegible(m) }))}
+        ancho="w-44 capitalize"
+        onCambio={(v) => aplicar({ mes: v })}
+      />
+      {(perfilActual || clienteActual || mesActual) && (
         <Button
           size="sm"
           variant="ghost"
           className="h-8 text-xs text-gray-500"
-          onClick={() => aplicar({ ugc: null, cliente: null })}
+          onClick={() => aplicar({ ugc: null, cliente: null, mes: null })}
         >
           <X className="mr-1 h-3.5 w-3.5" />
           Quitar filtros

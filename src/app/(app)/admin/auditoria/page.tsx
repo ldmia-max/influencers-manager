@@ -60,6 +60,7 @@ const ETIQUETAS_ACTUALES: Record<Accion, string> = {
   "apify.consumo": "Consumo de Apify",
   "ugc.contracted": "Contratación UGC",
   "ugc.service_price_changed": "Precio UGC cambiado",
+  "ugc.date_changed": "Fecha UGC cambiada",
   "ugc.deleted": "Contratación UGC eliminada",
 };
 

@@ -69,6 +69,8 @@ async function Contenido({
   const filtros = {
     clientId: params.cliente || undefined,
     profileId: params.ugc || undefined,
+    // Un mes mal formado no filtra: mejor ver todo que una lista vacia.
+    mes: /^\d{4}-\d{2}$/.test(params.mes ?? "") ? params.mes : undefined,
   };
 
   const [inversion, contrataciones, pagos, opciones, perfiles, clientes] =
@@ -85,8 +87,10 @@ async function Contenido({
     <FiltrosContratacionesUgc
       perfiles={opciones.perfiles}
       clientes={opciones.clientes}
+      meses={opciones.meses}
       perfilActual={filtros.profileId ?? null}
       clienteActual={filtros.clientId ?? null}
+      mesActual={filtros.mes ?? null}
     />
   );
 
@@ -185,12 +189,12 @@ async function Contenido({
             {filtrosContrataciones}
             {contrataciones.length === 0 ? (
               <p className="py-10 text-center text-sm text-gray-500">
-                {filtros.clientId || filtros.profileId
+                {filtros.clientId || filtros.profileId || filtros.mes
                   ? "No hay contrataciones con esos filtros."
                   : "Todavía no hay contrataciones UGC. Usa «Añadir influencer» para registrar la primera."}
               </p>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="space-y-2">
                 {contrataciones.map((c) => (
                   <TarjetaContratacionUgc
                     key={c.id}

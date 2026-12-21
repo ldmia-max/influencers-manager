@@ -145,10 +145,17 @@ function aVista(c: Fila): ContratacionUgcVista {
   };
 }
 
+/** "YYYY-MM" de una contratacion, contado en la zona de la agencia. */
+export function mesDeContratacion(fecha: Date | string): string {
+  return diaEnAgencia(new Date(fecha)).slice(0, 7);
+}
+
 /** Las contrataciones, de la mas reciente a la mas antigua. */
 export async function listarContratacionesUgc(filtros: {
   clientId?: string;
   profileId?: string;
+  /** "YYYY-MM", en la zona de la agencia. */
+  mes?: string;
 }): Promise<ContratacionUgcVista[]> {
   const filas = await prisma.contratacionUgc.findMany({
     where: {
@@ -158,7 +165,11 @@ export async function listarContratacionesUgc(filtros: {
     select: SELECCION,
     orderBy: [{ contratadoEn: "desc" }, { id: "desc" }],
   });
-  return filas.map(aVista);
+  // El mes se filtra aqui y no en SQL: se cuenta en Bogota, y una del 1
+  // de mes a las 21:00 de la vispera seria del mes anterior en UTC.
+  return filas
+    .filter((c) => !filtros.mes || mesDeContratacion(c.contratadoEn) === filtros.mes)
+    .map(aVista);
 }
 
 /** El ano de una contratacion, contado en la zona de la agencia. */
@@ -339,6 +350,46 @@ export async function crearContratacionUgc(
 }
 
 /**
+ * Corrige la fecha de una contratacion.
+ *
+ * La pone el servidor al crearla, pero no siempre es la buena: el
+ * contrato se cerro antes de registrarlo, o se esta pasando a la app
+ * algo de meses anteriores. La fecha decide el ano en General, el mes en
+ * los filtros y el grupo "UGC · mes" en /pagos, asi que se audita.
+ *
+ * No se admite una fecha futura: una contratacion se registra cuando ya
+ * se hizo.
+ */
+export async function cambiarFechaContratacionUgc(id: string, fecha: Date) {
+  const hoy = diaEnAgencia(new Date());
+  if (diaEnAgencia(fecha) > hoy) {
+    throw new ValidationError("La fecha no puede ser posterior a hoy");
+  }
+
+  const c = await prisma.contratacionUgc.findUnique({
+    where: { id },
+    select: {
+      contratadoEn: true,
+      profile: { select: { name: true } },
+      client: { select: { companyName: true } },
+    },
+  });
+  if (!c) throw new NotFoundError("Contratación no encontrada");
+
+  await prisma.contratacionUgc.update({
+    where: { id },
+    data: { contratadoEn: fecha },
+  });
+
+  return {
+    perfil: c.profile.name,
+    cliente: c.client.companyName,
+    antes: diaEnAgencia(c.contratadoEn),
+    despues: diaEnAgencia(fecha),
+  };
+}
+
+/**
  * Cambia el precio unitario de un formato contratado.
  *
  * Es por donde se "ajusta" el valor despues de contratar: el tarifario
@@ -439,7 +490,7 @@ export async function perfilesContratablesUgc() {
 
 /** Clientes y perfiles con alguna contratacion, para los filtros. */
 export async function opcionesDeFiltroUgc() {
-  const [clientes, perfiles] = await Promise.all([
+  const [clientes, perfiles, fechas] = await Promise.all([
     prisma.client.findMany({
       where: { contratacionesUgc: { some: {} } },
       select: { id: true, companyName: true },
@@ -450,10 +501,15 @@ export async function opcionesDeFiltroUgc() {
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    prisma.contratacionUgc.findMany({ select: { contratadoEn: true } }),
   ]);
   return {
     clientes: clientes.map((c) => ({ id: c.id, nombre: c.companyName })),
     perfiles: perfiles.map((p) => ({ id: p.id, nombre: p.name })),
+    /** Solo meses con contrataciones, del mas reciente al mas antiguo. */
+    meses: [...new Set(fechas.map((f) => mesDeContratacion(f.contratadoEn)))]
+      .sort()
+      .reverse(),
   };
 }
 
