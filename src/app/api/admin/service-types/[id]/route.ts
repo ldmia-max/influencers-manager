@@ -16,7 +16,16 @@ export async function PATCH(
 
     const body = await parseBody(req, updateServiceTypeSchema);
     if (body instanceof NextResponse) return body;
-    const serviceType = await updateServiceType(id, { isActive: body.isActive, displayName: body.displayName, profileTypes: body.profileTypes });
+    // esEfimero tiene que viajar: el esquema lo aceptaba y aqui se
+    // perdia, asi que un formato creado sin la marca —la Story de
+    // Facebook, dada de alta desde Administracion— no habia forma de
+    // corregirlo y seguia pidiendo un enlace que la red no publica.
+    const serviceType = await updateServiceType(id, {
+      isActive: body.isActive,
+      displayName: body.displayName,
+      profileTypes: body.profileTypes,
+      esEfimero: body.esEfimero,
+    });
     return NextResponse.json(serviceType);
   } catch (error) {
     console.error("Error updating service type:", error);

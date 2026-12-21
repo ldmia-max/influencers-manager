@@ -21,6 +21,7 @@ interface EditServiceTypeDialogProps {
     displayName: string;
     profileTypes: string[];
     platformName: string;
+    esEfimero: boolean;
   };
 }
 
@@ -35,6 +36,7 @@ export function EditServiceTypeDialog({ serviceType }: EditServiceTypeDialogProp
 
   const [displayName, setDisplayName] = useState(serviceType.displayName);
   const [profileTypes, setProfileTypes] = useState<("INFLUENCER" | "UGC" | "BOTH")[]>(serviceType.profileTypes as ("INFLUENCER" | "UGC" | "BOTH")[]);
+  const [esEfimero, setEsEfimero] = useState(serviceType.esEfimero);
 
   const updateMutation = useEditServiceType(serviceType.id);
 
@@ -55,7 +57,7 @@ export function EditServiceTypeDialog({ serviceType }: EditServiceTypeDialogProp
       return;
     }
 
-    updateMutation.mutate({ displayName, profileTypes }, {
+    updateMutation.mutate({ displayName, profileTypes, esEfimero }, {
       onSuccess: () => setOpen(false),
     });
   }
@@ -122,6 +124,29 @@ export function EditServiceTypeDialog({ serviceType }: EditServiceTypeDialogProp
                   </Label>
                 </div>
               ))}
+            </div>
+          </div>
+          {/* La misma marca que al crear. Hace falta poder cambiarla
+              despues: un formato dado de alta sin ella pide un enlace que
+              la red no publica, y la entrega no se puede registrar. */}
+          <div className="rounded-lg border border-gray-200 p-3">
+            <div className="flex items-start space-x-2">
+              <Checkbox
+                id="edit-es-efimero"
+                checked={esEfimero}
+                onCheckedChange={(v) => setEsEfimero(v === true)}
+              />
+              <div>
+                <Label htmlFor="edit-es-efimero" className="cursor-pointer">
+                  No deja enlace permanente
+                </Label>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  Márcalo en stories, directos y menciones en directo. La entrega
+                  se confirmará con la fecha de emisión en lugar de con un link,
+                  y no se le podrán leer métricas. Las entregas ya registradas
+                  con enlace no cambian.
+                </p>
+              </div>
             </div>
           </div>
           <div className="flex justify-end gap-2">

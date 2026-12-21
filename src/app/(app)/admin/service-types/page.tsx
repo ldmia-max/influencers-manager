@@ -64,6 +64,13 @@ export default async function ServiceTypesPage() {
                   <TableRow key={serviceType.id}>
                     <TableCell className="font-medium">
                       {serviceType.displayName}
+                      {/* A la vista para que un formato efimero mal marcado
+                          se note aqui y no en una entrega que pide un link. */}
+                      {serviceType.esEfimero && (
+                        <Badge variant="outline" className="ml-2 text-[10px] font-normal text-gray-500">
+                          sin enlace
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline">
@@ -96,6 +103,7 @@ export default async function ServiceTypesPage() {
                             displayName: serviceType.displayName,
                             profileTypes: serviceType.profileTypes,
                             platformName: serviceType.platform.displayName,
+                            esEfimero: serviceType.esEfimero,
                           }}
                         />
                         <ToggleServiceTypeButton
