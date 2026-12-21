@@ -14,6 +14,13 @@ export interface CapturaMetrica {
   capturadoEn: string;
   /** MEDIDA la leyó Apify; REPORTADA la dijo el creador. */
   origen: string;
+  /** Quien anoto la cifra, en las REPORTADAS. Solo la ficha de la agencia lo trae. */
+  reportadaPor?: string | null;
+  /**
+   * Lo pone `rellenarCapturas` cuando esta lectura de Apify trajo menos
+   * que lo anotado a mano antes y se conservo lo anotado.
+   */
+  sostenida?: Sostenida;
   vistas: number | null;
   /**
    * Interacciones en un solo numero, cuando la cifra la anoto una
@@ -70,6 +77,12 @@ export interface Publicacion {
   compartidosReportados: number | null;
   reposteosReportados: number | null;
   /**
+   * Ultima vez que Apify no pudo leerla, y por que. Solo la ficha de la
+   * agencia lo trae; el portal del cliente no lo necesita ni lo ve.
+   */
+  lecturaFallidaEn?: string | null;
+  motivoLecturaFallida?: string | null;
+  /**
    * Contenido que el creador publico por su cuenta, fuera del contrato.
    *
    * Cuenta igual —son vistas reales— pero no es lo contratado, asi que
@@ -101,7 +114,50 @@ export interface Pieza {
   alcance: number | null;
   /** Que cifras de esta fila las escribio una persona, no el scraper. */
   aMano: { compartidos: boolean; reposteos: boolean };
+  /** De donde salen las cifras de la fila y de cuando son. */
+  fuente: FuenteDeCifras;
 }
+
+/** Las cifras de una captura, por nombre. */
+type CifrasParciales = Partial<Record<(typeof CIFRAS_DE_CAPTURA)[number], number>>;
+
+/** Una lectura de Apify que quedo por debajo de lo anotado a mano. */
+export interface Sostenida {
+  /** Cuando y quien anoto la cifra que se conserva. */
+  anotadaEn: string;
+  anotadaPor: string | null;
+  /** Cuando leyo Apify, y lo que leyo en las cifras que quedaron por debajo. */
+  medidaEn: string;
+  medidas: CifrasParciales;
+}
+
+/**
+ * La etiqueta de cada fila en Impacto.
+ *
+ * - APIFY: la ultima cifra la leyo Apify.
+ * - MANO: la anoto una persona; `apifyMenor` si Apify leyo despues menos
+ *   y se conservo lo anotado.
+ * - SIN_ACTUALIZAR: el ultimo intento de Apify fallo despues de la
+ *   ultima cifra que hay; se sigue mostrando esa.
+ * - SIN_CIFRAS: nunca se leyo ni se anoto nada.
+ */
+export type FuenteDeCifras =
+  | { tipo: "APIFY"; en: string }
+  | {
+      tipo: "MANO";
+      /** Null si se acaba de anotar en este navegador. */
+      en: string | null;
+      por: string | null;
+      apifyMenor: { en: string; medidas: CifrasParciales } | null;
+    }
+  | {
+      tipo: "SIN_ACTUALIZAR";
+      fallidaEn: string;
+      motivo: string | null;
+      /** De cuando es la cifra que se sigue mostrando. */
+      ultimaEn: string | null;
+    }
+  | { tipo: "SIN_CIFRAS" };
 
 /** Lo que el modal puede cambiar de una publicacion. */
 export type CifrasAMano = {
@@ -185,8 +241,10 @@ export function rellenarCapturas<T extends CapturaMetrica>(capturas: T[]): T[] {
   const ordenadas = [...capturas].sort((a, b) =>
     a.capturadoEn < b.capturadoEn ? -1 : a.capturadoEn > b.capturadoEn ? 1 : 0,
   );
-  type Cifras = Partial<Record<(typeof CIFRAS_DE_CAPTURA)[number], number>>;
+  type Cifras = CifrasParciales;
   const conocido = new Map<string, Cifras>();
+  /** Lo ultimo anotado a mano de cada publicacion, con quien y cuando. */
+  const pisos = new Map<string, { cifras: Cifras; en: string; por: string | null }>();
   const rellenas = ordenadas.map((c) => {
     const previo = conocido.get(c.entregaId) ?? {};
     const relleno = { ...c };
@@ -199,6 +257,53 @@ export function rellenarCapturas<T extends CapturaMetrica>(capturas: T[]): T[] {
       }
     }
     conocido.set(c.entregaId, previo);
+
+    // Lo anotado a mano es un suelo para lo que Apify lea despues. Quien
+    // lo anota suele mirarlo en el panel del creador, que cuenta mas que
+    // el contador publico que ve Apify: una lectura posterior mas baja no
+    // desmiente la cifra anotada, solo dice que Apify ve menos. Se
+    // conserva lo anotado hasta que Apify lo supere.
+    //
+    // Solo frente a Apify: una cifra a mano siempre puede corregir a
+    // otra a mano, tambien hacia abajo —si no, un 20.000 escrito por
+    // 2.000 no tendria arreglo—. Y entre dos lecturas de Apify sigue
+    // mandando la mas reciente, abajo.
+    if (c.origen === "REPORTADA") {
+      const cifras: Cifras = {};
+      for (const clave of CIFRAS_DE_CAPTURA) {
+        const v = relleno[clave];
+        if (typeof v === "number") cifras[clave] = v;
+      }
+      pisos.set(c.entregaId, {
+        cifras,
+        en: c.capturadoEn,
+        por: c.reportadaPor ?? null,
+      });
+    } else {
+      const piso = pisos.get(c.entregaId);
+      if (piso) {
+        const medidas: Cifras = {};
+        for (const clave of CIFRAS_DE_CAPTURA) {
+          const v = relleno[clave];
+          const suelo = piso.cifras[clave];
+          if (typeof v === "number" && suelo !== undefined && v < suelo) {
+            medidas[clave] = v;
+            relleno[clave] = suelo;
+          }
+        }
+        if (Object.keys(medidas).length > 0) {
+          // Lo que se muestra es lo anotado: cuenta como reportada en el
+          // asterisco del influencer y en los recuentos.
+          relleno.origen = "REPORTADA";
+          relleno.sostenida = {
+            anotadaEn: piso.en,
+            anotadaPor: piso.por,
+            medidaEn: c.capturadoEn,
+            medidas,
+          };
+        }
+      }
+    }
     return relleno;
   });
 
@@ -236,6 +341,41 @@ export function rellenarCapturas<T extends CapturaMetrica>(capturas: T[]): T[] {
  * `cifrasLocales` es lo que el navegador acaba de anotar y el servidor
  * aun no ha devuelto; el informe no lo usa.
  */
+/**
+ * De donde salen las cifras de una fila. Las fechas se comparan como
+ * texto: todas llegan en ISO de `toISOString()`, que ordena igual.
+ */
+export function fuenteDe(
+  c: CapturaMetrica | undefined,
+  pub: Pick<Publicacion, "lecturaFallidaEn" | "motivoLecturaFallida"> | null,
+  recienAnotada: boolean
+): FuenteDeCifras {
+  if (recienAnotada) return { tipo: "MANO", en: null, por: null, apifyMenor: null };
+  const fallidaEn = pub?.lecturaFallidaEn ?? null;
+  if (fallidaEn && (!c || fallidaEn > c.capturadoEn)) {
+    return {
+      tipo: "SIN_ACTUALIZAR",
+      fallidaEn,
+      motivo: pub?.motivoLecturaFallida ?? null,
+      ultimaEn: c?.capturadoEn ?? null,
+    };
+  }
+  if (!c) return { tipo: "SIN_CIFRAS" };
+  // Antes que el origen: una lectura sostenida ya viene marcada REPORTADA.
+  if (c.sostenida) {
+    return {
+      tipo: "MANO",
+      en: c.sostenida.anotadaEn,
+      por: c.sostenida.anotadaPor,
+      apifyMenor: { en: c.sostenida.medidaEn, medidas: c.sostenida.medidas },
+    };
+  }
+  if (c.origen === "REPORTADA") {
+    return { tipo: "MANO", en: c.capturadoEn, por: c.reportadaPor ?? null, apifyMenor: null };
+  }
+  return { tipo: "APIFY", en: c.capturadoEn };
+}
+
 export function fundirPiezas(
   capturas: CapturaMetrica[],
   publicaciones: Publicacion[],
@@ -329,6 +469,17 @@ export function fundirPiezas(
         compartidos: compartidosAMano !== null,
         reposteos: admiteReposteos && reposteosAMano !== null,
       },
+      fuente: fuenteDe(
+        c,
+        pub,
+        Boolean(
+          local &&
+            (local.vistas !== undefined ||
+              local.interacciones !== undefined ||
+              local.meGusta !== undefined ||
+              local.comentarios !== undefined)
+        )
+      ),
     });
   }
   // Una medicion de una entrega que no llego en la lista no deberia
@@ -357,6 +508,7 @@ export function fundirPiezas(
         c.plataforma.toLowerCase() === "instagram" ? (c.reposteos ?? null) : null,
       alcance: null,
       aMano: { compartidos: false, reposteos: false },
+      fuente: fuenteDe(c, null, false),
     });
   }
 

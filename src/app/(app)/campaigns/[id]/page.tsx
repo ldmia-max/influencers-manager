@@ -180,6 +180,7 @@ export default async function CampaignDetailPage({ params }: PageProps) {
     return {
       capturadoEn: m.capturadoEn.toISOString(),
       origen: m.origen,
+      reportadaPor: m.reportadaPor?.name ?? null,
       vistas: m.vistas,
       interacciones: m.interacciones,
       meGusta: m.meGusta,
@@ -236,6 +237,8 @@ export default async function CampaignDetailPage({ params }: PageProps) {
           alcance: e.alcance,
           compartidosReportados: e.compartidosReportados,
           reposteosReportados: e.reposteosReportados,
+          lecturaFallidaEn: e.lecturaFallidaEn?.toISOString() ?? null,
+          motivoLecturaFallida: e.motivoLecturaFallida,
           esExtra: e.esExtra,
         }))
       )
@@ -1127,6 +1130,7 @@ export default async function CampaignDetailPage({ params }: PageProps) {
               campaign.status === "ACTIVE" || campaign.status === "COMPLETED"
             }
             seguidores={totalSeguidores}
+            mostrarFuente
           />
 
           {gastoApify && <GastoApifyCampana gasto={gastoApify} />}

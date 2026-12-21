@@ -1041,6 +1041,18 @@ model CampaignEntrega {
   /// no tienen enlace, y en lo publicado antes de que existiera.
   miniaturaUrl String?
 
+  /// Ultima vez que Apify no pudo leer esta publicacion, y por que.
+  ///
+  /// Se pone cuando un «Actualizar» (o la tarea diaria) la pide y no trae
+  /// cifras, y se borra en cuanto una lectura si llega. Si es posterior a
+  /// la ultima captura, Impacto marca la fila «Sin actualizar» y da el
+  /// motivo —p. ej. un reel restringido por edad, que Apify no abre sin
+  /// sesion—, para que quien mira sepa si insistir o anotarla a mano.
+  /// Guardado y no solo devuelto por el boton porque quien abre la
+  /// campana otro dia tambien necesita saberlo.
+  lecturaFallidaEn     DateTime?
+  motivoLecturaFallida String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

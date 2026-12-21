@@ -55,6 +55,7 @@ import {
   interaccionesDe,
   type CapturaMetrica,
   type CifrasAMano,
+  type FuenteDeCifras,
   type Pieza,
   type Publicacion,
 } from "@/lib/impacto";
@@ -87,6 +88,12 @@ interface Props {
    * daria un estimado de cero y una barra que no diria nada.
    */
   seguidores?: number;
+  /**
+   * Si cada fila dice de donde salen sus cifras: Apify, a mano o sin
+   * actualizar. Solo en la ficha de la agencia; al cliente no le dice
+   * nada y el motivo de un fallo de lectura no es asunto suyo.
+   */
+  mostrarFuente?: boolean;
 }
 
 /**
@@ -182,6 +189,7 @@ export function MetricasCampana({
   puedeRefrescar = false,
   puedeEditarCifras = false,
   seguidores = 0,
+  mostrarFuente = false,
 }: Props) {
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1073,6 +1081,9 @@ export function MetricasCampana({
                                   {hayAlcance && (
                                     <th className="px-2 py-1 text-right font-medium">Alcance</th>
                                   )}
+                                  {mostrarFuente && (
+                                    <th className="px-2 py-1 text-left font-medium">Actualización</th>
+                                  )}
                                   {puedeEditarCifras && <th className="w-8 px-2 py-1" />}
                                 </tr>
                               </thead>
@@ -1147,6 +1158,11 @@ export function MetricasCampana({
                                           editable={puedeEditarCifras}
                                           onEditar={() => setEditando(pieza)}
                                         />
+                                      )}
+                                      {mostrarFuente && (
+                                        <td className="px-2 py-1">
+                                          <EtiquetaFuente fuente={pieza.fuente} />
+                                        </td>
                                       )}
                                       {puedeEditarCifras && (
                                         <td className="px-2 py-1 text-right">
@@ -1712,4 +1728,111 @@ function AvisoRefresco({
       )}
     </div>
   );
+}
+
+function fechaCorta(iso: string): string {
+  return new Date(iso).toLocaleDateString("es-CO", {
+    day: "numeric",
+    month: "short",
+    timeZone: ZONA_AGENCIA,
+  });
+}
+
+function fechaLarga(iso: string): string {
+  return new Date(iso).toLocaleString("es-CO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: ZONA_AGENCIA,
+  });
+}
+
+const NOMBRE_CIFRA: Record<string, string> = {
+  vistas: "vistas",
+  meGusta: "me gusta",
+  comentarios: "comentarios",
+  compartidos: "compartidos",
+  guardados: "guardados",
+  reposteos: "reposteos",
+  interacciones: "interacciones",
+};
+
+/**
+ * De donde salen las cifras de una fila y de cuando son.
+ *
+ * Antes solo un asterisco junto al influencer decia que alguna cifra
+ * suya era anotada, sin decir cual ni de cuando, y una publicacion que
+ * Apify ya no podia leer seguia mostrando su ultima cifra como si fuera
+ * de hoy.
+ */
+function EtiquetaFuente({ fuente }: { fuente: FuenteDeCifras }) {
+  const base = "inline-block whitespace-nowrap rounded px-1.5 py-0.5 font-medium";
+  switch (fuente.tipo) {
+    case "APIFY":
+      return (
+        <span
+          className={`${base} bg-green-50 text-green-700`}
+          title={`Leída por Apify el ${fechaLarga(fuente.en)}`}
+        >
+          Apify · {fechaCorta(fuente.en)}
+        </span>
+      );
+    case "MANO": {
+      const quien = fuente.por ? ` por ${fuente.por}` : "";
+      const menor = fuente.apifyMenor;
+      const leido = menor
+        ? Object.entries(menor.medidas)
+            .map(([clave, v]) => `${formatNumber(v ?? 0)} ${NOMBRE_CIFRA[clave] ?? clave}`)
+            .join(", ")
+        : "";
+      return (
+        <span className="inline-flex flex-col items-start gap-0.5">
+          <span
+            className={`${base} bg-violet-50 text-violet-700`}
+            title={
+              fuente.en
+                ? `Anotada a mano el ${fechaLarga(fuente.en)}${quien}`
+                : "Anotada a mano ahora"
+            }
+          >
+            A mano · {fuente.en ? fechaCorta(fuente.en) : "ahora"}
+          </span>
+          {menor && (
+            <span
+              className="whitespace-nowrap text-[10px] text-gray-500"
+              title={`Apify leyó el ${fechaLarga(menor.en)}: ${leido}. Es menos que lo anotado, así que se conserva lo anotado hasta que Apify lo supere.`}
+            >
+              Apify leyó menos el {fechaCorta(menor.en)}
+            </span>
+          )}
+        </span>
+      );
+    }
+    case "SIN_ACTUALIZAR":
+      return (
+        <span className="inline-flex max-w-[14rem] flex-col items-start gap-0.5">
+          <span
+            className={`${base} bg-amber-50 text-amber-800`}
+            title={`Apify no pudo leerla el ${fechaLarga(fuente.fallidaEn)}${
+              fuente.motivo ? `: ${fuente.motivo}` : ""
+            }. ${
+              fuente.ultimaEn
+                ? `Se muestra la última cifra conocida, del ${fechaLarga(fuente.ultimaEn)}.`
+                : "No hay ninguna cifra anterior."
+            }`}
+          >
+            Sin actualizar · {fechaCorta(fuente.fallidaEn)}
+          </span>
+          {fuente.motivo && (
+            <span className="max-w-full truncate text-[10px] text-amber-700" title={fuente.motivo}>
+              {fuente.motivo}
+            </span>
+          )}
+        </span>
+      );
+    case "SIN_CIFRAS":
+      return <span className={`${base} bg-gray-100 text-gray-500`}>Sin cifras</span>;
+  }
 }

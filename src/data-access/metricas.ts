@@ -111,6 +111,8 @@ export async function refrescarMetricas(
 
   /** Entrega -> por que no se leyo. */
   const fallos = new Map<string, { url: string; motivo: string }>();
+  /** Entregas que si trajeron cifras. */
+  const leidas = new Set<string>();
 
   for (const entrega of entregas) {
     if (!entrega.url) continue;
@@ -180,6 +182,7 @@ export async function refrescarMetricas(
     if (filas.length > 0) {
       await prisma.campaignEntregaMetrica.createMany({ data: filas });
       guardadas += filas.length;
+      for (const f of filas) leidas.add(f.entregaId);
     }
     resumen[plataforma] = filas.length;
 
@@ -189,6 +192,7 @@ export async function refrescarMetricas(
 
   await guardarPortadas(portadas);
   await registrarConsumos(contexto, consumos);
+  await anotarIntentos(leidas, fallos);
 
   return {
     consultadas: entregas.length,
@@ -197,6 +201,40 @@ export async function refrescarMetricas(
     costoUsd: consumos.reduce((t, c) => t + c.costoUsd, 0),
     noLeidas: await describirNoLeidas(fallos),
   };
+}
+
+/**
+ * Deja en cada entrega si su ultima lectura fallo y por que.
+ *
+ * Lo que se leyo borra el fallo anterior; lo que no, lo anota con la hora
+ * de ahora. Errores tragados: no poder anotar el motivo no puede costar
+ * las cifras que ya se guardaron.
+ */
+async function anotarIntentos(
+  leidas: Set<string>,
+  fallos: Map<string, { url: string; motivo: string }>
+) {
+  try {
+    if (leidas.size > 0) {
+      await prisma.campaignEntrega.updateMany({
+        where: { id: { in: [...leidas] } },
+        data: { lecturaFallidaEn: null, motivoLecturaFallida: null },
+      });
+    }
+    const porMotivo = new Map<string, string[]>();
+    for (const [id, f] of fallos) {
+      porMotivo.set(f.motivo, [...(porMotivo.get(f.motivo) ?? []), id]);
+    }
+    const ahora = new Date();
+    for (const [motivo, ids] of porMotivo) {
+      await prisma.campaignEntrega.updateMany({
+        where: { id: { in: ids } },
+        data: { lecturaFallidaEn: ahora, motivoLecturaFallida: motivo.slice(0, 500) },
+      });
+    }
+  } catch (error) {
+    console.error("No se pudo anotar el resultado de la lectura:", error);
+  }
 }
 
 /**
@@ -412,6 +450,10 @@ export async function historicoDeCampana(campaignId: string) {
     select: {
       capturadoEn: true,
       origen: true,
+      // Quien anoto una cifra a mano, para la etiqueta de cada fila en
+      // Impacto. Solo la ficha de la agencia lo lee; el portal del
+      // cliente arma sus capturas con su propia consulta.
+      reportadaPor: { select: { name: true } },
       vistas: true,
       interacciones: true,
       meGusta: true,
