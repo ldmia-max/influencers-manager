@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -14,6 +14,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import {
+  AlertTriangle,
   Eye,
   Heart,
   Loader2,
@@ -25,6 +26,7 @@ import {
   Target,
   TrendingUp,
   Users,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -183,6 +185,25 @@ export function MetricasCampana({
 }: Props) {
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resultadoRefresco, setResultadoRefresco] =
+    useState<ResultadoRefresco | null>(null);
+
+  // El resultado del ultimo «Actualizar» sobrevive a la recarga en
+  // sessionStorage: la pagina se recarga entera para repintar las cifras,
+  // y sin esto el aviso de lo que no se pudo leer se perderia con ella.
+  // Se lee una sola vez y se borra, para que no reaparezca al volver.
+  useEffect(() => {
+    const clave = claveAvisoRefresco(campaignId);
+    const guardado = sessionStorage.getItem(clave);
+    if (!guardado) return;
+    sessionStorage.removeItem(clave);
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage solo existe en el navegador
+      setResultadoRefresco(JSON.parse(guardado) as ResultadoRefresco);
+    } catch {
+      // Un valor corrupto no merece un error en pantalla.
+    }
+  }, [campaignId]);
   /**
    * Lo que se acaba de anotar, dibujado por el propio componente.
    *
@@ -549,7 +570,18 @@ export function MetricasCampana({
     setRefrescando(true);
     setError(null);
     try {
-      await apiPost(`/api/campaigns/${campaignId}/metricas`, {});
+      const resultado = await apiPost<ResultadoRefresco>(
+        `/api/campaigns/${campaignId}/metricas`,
+        {}
+      );
+      sessionStorage.setItem(
+        claveAvisoRefresco(campaignId),
+        JSON.stringify({
+          consultadas: resultado.consultadas,
+          guardadas: resultado.guardadas,
+          noLeidas: resultado.noLeidas ?? [],
+        })
+      );
 
       // Recarga entera y no `router.refresh()`: todo lo que hay debajo
       // —las tarjetas, el ranking, la curva y la tabla— sale del
@@ -620,6 +652,13 @@ export function MetricasCampana({
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
+        )}
+
+        {resultadoRefresco && (
+          <AvisoRefresco
+            resultado={resultadoRefresco}
+            onCerrar={() => setResultadoRefresco(null)}
+          />
         )}
 
 
@@ -1590,5 +1629,87 @@ function ModalCifras({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface ResultadoRefresco {
+  consultadas: number;
+  guardadas: number;
+  noLeidas: { entregaId: string; influencer: string; url: string; motivo: string }[];
+}
+
+function claveAvisoRefresco(campaignId: string) {
+  return `metricas-refresco:${campaignId}`;
+}
+
+/**
+ * Lo que dejo el ultimo «Actualizar»: cuantas publicaciones se leyeron y,
+ * sobre todo, cuales no y por que. Una publicacion que Apify no puede
+ * abrir —restringida por edad, privada, borrada— conserva su ultima
+ * cifra, y sin este aviso nada distinguia una cifra de hoy de una de
+ * hace semanas.
+ */
+function AvisoRefresco({
+  resultado,
+  onCerrar,
+}: {
+  resultado: ResultadoRefresco;
+  onCerrar: () => void;
+}) {
+  const { consultadas, guardadas, noLeidas } = resultado;
+  const todas = noLeidas.length === 0;
+  return (
+    <div
+      className={`relative rounded-lg border p-3 pr-9 text-sm ${
+        todas
+          ? "border-green-200 bg-green-50 text-green-800"
+          : "border-amber-200 bg-amber-50 text-amber-900"
+      }`}
+    >
+      <button
+        type="button"
+        title="Cerrar"
+        className="absolute right-2 top-2 opacity-60 hover:opacity-100"
+        onClick={onCerrar}
+      >
+        <X className="h-4 w-4" />
+      </button>
+      {todas ? (
+        <p>
+          Se actualizaron{" "}
+          {consultadas === 1 ? "la publicación" : `las ${consultadas} publicaciones`}.
+        </p>
+      ) : (
+        <>
+          <p className="flex items-center gap-2 font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Se actualizaron {guardadas} de {consultadas} publicaciones.{" "}
+            {noLeidas.length === 1
+              ? "Esta no se pudo leer:"
+              : `Estas ${noLeidas.length} no se pudieron leer:`}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {noLeidas.map((n) => (
+              <li key={n.entregaId} className="flex flex-wrap gap-x-2">
+                <span className="font-medium">{n.influencer}</span>
+                <a
+                  href={n.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all text-violet-700 hover:underline"
+                >
+                  {n.url.replace(/^https?:\/\/(www\.)?/, "")}
+                </a>
+                <span className="text-amber-800">— {n.motivo}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-amber-800">
+            Sus cifras siguen siendo las últimas conocidas. Si hace falta
+            ponerlas al día, anótalas a mano con el lápiz de su fila.
+          </p>
+        </>
+      )}
+    </div>
   );
 }

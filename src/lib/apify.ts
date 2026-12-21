@@ -861,13 +861,58 @@ function indexar(
   if (id) mapa.set(id, metricas);
 }
 
+/**
+ * Por que el actor no devolvio una publicacion, dicho para quien pulso
+ * «Actualizar». Los actores responden en ingles y con textos que cambian;
+ * se reconocen los casos que ya se han visto y el resto se pasa tal cual.
+ */
+export function motivoDeNoLectura(it: Record<string, unknown>): string {
+  const texto = `${it.error ?? ""} ${it.errorCode ?? ""} ${it.errorDescription ?? ""}`.toLowerCase();
+  if (texto.includes("age-restricted") || texto.includes("age restricted")) {
+    return "restringida por edad: Apify entra sin sesión y no puede verla";
+  }
+  if (texto.includes("private")) return "la cuenta o la publicación es privada";
+  if (
+    texto.includes("not found") ||
+    texto.includes("not_found") ||
+    texto.includes("deleted") ||
+    texto.includes("not exist") ||
+    texto.includes("unavailable")
+  ) {
+    return "la publicación no existe o se borró";
+  }
+  if (texto.includes("sensitive")) return "marcada como contenido sensible";
+  if (texto.includes("restricted")) return "acceso restringido por la red";
+  const crudo = String(it.errorDescription || it.error || it.errorCode || "").trim();
+  return crudo ? `la red respondió: ${crudo}` : "la red no la devolvió";
+}
+
+/** Clave con la que se avisa que fallo la llamada entera a una red. */
+export const FALLO_DE_LA_CONSULTA = "*";
+
 export async function obtenerMetricasDePublicaciones(
   plataforma: string,
-  urls: string[]
+  urls: string[],
+  /**
+   * Si se pasa, se llena con el motivo de cada publicacion que el actor
+   * devolvio como aviso, bajo su URL y su identificador. Si falla la
+   * llamada entera, bajo `FALLO_DE_LA_CONSULTA`.
+   */
+  errores?: Map<string, string>
 ): Promise<Map<string, MetricasPublicacion>> {
   const mapa = new Map<string, MetricasPublicacion>();
   const limpias = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
   if (limpias.length === 0) return mapa;
+
+  const anotarFallo = (it: Record<string, unknown>) => {
+    if (!errores) return;
+    const url = String(it.url || it.inputUrl || it.webVideoUrl || "");
+    if (!url) return;
+    const motivo = motivoDeNoLectura(it);
+    errores.set(url, motivo);
+    const id = idDePublicacion(url);
+    if (id) errores.set(id, motivo);
+  };
 
   try {
     if (plataforma === "tiktok") {
@@ -879,7 +924,10 @@ export async function obtenerMetricasDePublicaciones(
       const { items } = await client.dataset(run.defaultDatasetId).listItems();
       for (const bruto of items) {
         const it = bruto as Record<string, unknown>;
-        if (noSeLeyo(it)) continue;
+        if (noSeLeyo(it)) {
+          anotarFallo(it);
+          continue;
+        }
         const url = String(it.webVideoUrl || it.url || "");
         if (!url) continue;
         indexar(mapa, url, {
@@ -908,7 +956,10 @@ export async function obtenerMetricasDePublicaciones(
       const { items } = await client.dataset(run.defaultDatasetId).listItems();
       for (const bruto of items) {
         const it = bruto as Record<string, unknown>;
-        if (noSeLeyo(it)) continue;
+        if (noSeLeyo(it)) {
+          anotarFallo(it);
+          continue;
+        }
         const url = String(it.url || it.inputUrl || "");
         if (!url) continue;
         indexar(mapa, url, {
@@ -936,7 +987,10 @@ export async function obtenerMetricasDePublicaciones(
       const { items } = await client.dataset(run.defaultDatasetId).listItems();
       for (const bruto of items) {
         const it = bruto as Record<string, unknown>;
-        if (noSeLeyo(it)) continue;
+        if (noSeLeyo(it)) {
+          anotarFallo(it);
+          continue;
+        }
         const url = String(it.url || "");
         if (!url) continue;
         indexar(mapa, url, {
@@ -957,6 +1011,10 @@ export async function obtenerMetricasDePublicaciones(
     return mapa;
   } catch (error) {
     console.error(`Error leyendo métricas de ${plataforma}:`, error);
+    errores?.set(
+      FALLO_DE_LA_CONSULTA,
+      error instanceof Error ? error.message : String(error)
+    );
     return mapa;
   }
 }

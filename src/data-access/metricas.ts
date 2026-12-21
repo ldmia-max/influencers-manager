@@ -4,6 +4,7 @@ import {
   guardarImagenRemota,
   plataformaDeUrl,
   recogerEjecuciones,
+  FALLO_DE_LA_CONSULTA,
 } from "@/lib/apify";
 import {
   registrarConsumos,
@@ -100,6 +101,7 @@ export async function refrescarMetricas(
   guardadas: number;
   porPlataforma: Record<string, number>;
   costoUsd: number;
+  noLeidas: PublicacionNoLeida[];
 }> {
   const porPlataforma = new Map<string, { id: string; url: string }[]>();
   // De que campana es cada entrega: el coste de cada ejecucion se
@@ -107,10 +109,21 @@ export async function refrescarMetricas(
   const campanaDe = await campanasDeEntregas(entregas.map((e) => e.id));
   const consumos: FilaConsumo[] = [];
 
+  /** Entrega -> por que no se leyo. */
+  const fallos = new Map<string, { url: string; motivo: string }>();
+
   for (const entrega of entregas) {
     if (!entrega.url) continue;
     const plataforma = plataformaDeUrl(entrega.url);
-    if (!plataforma || plataforma === "kick") continue;
+    if (!plataforma || plataforma === "kick") {
+      fallos.set(entrega.id, {
+        url: entrega.url,
+        motivo: plataforma
+          ? "Kick no tiene lector de publicaciones en Apify"
+          : "la red de este enlace no tiene lector de métricas",
+      });
+      continue;
+    }
     const lista = porPlataforma.get(plataforma) ?? [];
     lista.push({ id: entrega.id, url: entrega.url });
     porPlataforma.set(plataforma, lista);
@@ -122,10 +135,12 @@ export async function refrescarMetricas(
   const portadas = new Map<string, string>();
 
   for (const [plataforma, lista] of porPlataforma) {
+    const errores = new Map<string, string>();
     const { resultado: metricas, ejecuciones } = await recogerEjecuciones(() =>
       obtenerMetricasDePublicaciones(
         plataforma,
-        lista.map((e) => e.url)
+        lista.map((e) => e.url),
+        errores
       )
     );
 
@@ -136,7 +151,19 @@ export async function refrescarMetricas(
         // exacta queda como respaldo.
         const id = idDePublicacion(entrega.url);
         const m = (id ? metricas.get(id) : undefined) ?? metricas.get(entrega.url);
-        if (!m) return null;
+        if (!m) {
+          const fallo = errores.get(FALLO_DE_LA_CONSULTA);
+          fallos.set(entrega.id, {
+            url: entrega.url,
+            motivo:
+              (id ? errores.get(id) : undefined) ??
+              errores.get(entrega.url) ??
+              (fallo
+                ? `falló la consulta a Apify (${fallo})`
+                : "Apify no la devolvió"),
+          });
+          return null;
+        }
         if (m.miniatura) portadas.set(entrega.id, m.miniatura);
         return {
           entregaId: entrega.id,
@@ -168,7 +195,55 @@ export async function refrescarMetricas(
     guardadas,
     porPlataforma: resumen,
     costoUsd: consumos.reduce((t, c) => t + c.costoUsd, 0),
+    noLeidas: await describirNoLeidas(fallos),
   };
+}
+
+/**
+ * Una publicacion que se pidio y no trajo cifras.
+ *
+ * Antes el boton «Actualizar» recargaba igual se leyera todo o nada, y
+ * una publicacion restringida por edad se quedaba con su ultima cifra
+ * sin que nadie supiera que no se estaba midiendo.
+ */
+export interface PublicacionNoLeida {
+  entregaId: string;
+  influencer: string;
+  url: string;
+  motivo: string;
+}
+
+async function describirNoLeidas(
+  fallos: Map<string, { url: string; motivo: string }>
+): Promise<PublicacionNoLeida[]> {
+  if (fallos.size === 0) return [];
+  const filas = await prisma.campaignEntrega.findMany({
+    where: { id: { in: [...fallos.keys()] } },
+    select: {
+      id: true,
+      campaignService: {
+        select: {
+          campaignProfilePlatform: {
+            select: { campaignProfile: { select: { profile: { select: { name: true } } } } },
+          },
+        },
+      },
+    },
+  });
+  const nombre = new Map(
+    filas.map((f) => [
+      f.id,
+      f.campaignService.campaignProfilePlatform.campaignProfile.profile.name,
+    ])
+  );
+  return [...fallos]
+    .map(([entregaId, f]) => ({
+      entregaId,
+      influencer: nombre.get(entregaId) ?? "—",
+      url: f.url,
+      motivo: f.motivo,
+    }))
+    .sort((a, b) => a.influencer.localeCompare(b.influencer, "es"));
 }
 
 async function campanasDeEntregas(ids: string[]) {
@@ -292,7 +367,7 @@ export async function refrescarMetricasDeCampana(
   });
 
   if (entregas.length === 0) {
-    return { consultadas: 0, guardadas: 0, porPlataforma: {}, costoUsd: 0 };
+    return { consultadas: 0, guardadas: 0, porPlataforma: {}, costoUsd: 0, noLeidas: [] };
   }
   return refrescarMetricas(entregas, contexto);
 }
