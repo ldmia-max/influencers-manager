@@ -13,7 +13,8 @@ interface RouteParams {
  * PATCH /api/pagos/[campaignProfileId]/documentos
  *
  * La parte de mercadeo: la cuenta de cobro, el certificado bancario y
- * la fecha desde la que corren los 60 dias.
+ * la fecha desde la que corre el plazo de pago (60 dias en campanas, 30
+ * en UGC).
  *
  * Va por su propia ruta y no por una generica de pagos para que lo que
  * registra contabilidad no se pueda tocar desde aqui: la separacion es

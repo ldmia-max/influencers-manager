@@ -82,6 +82,7 @@ model User {
   informesEditados     InformeCampana[]
   consumosApify        ConsumoApify[]
   enlacesAccesoCliente EnlaceAccesoCliente[]
+  contratacionesUgc    ContratacionUgc[]
 }
 
 // ============ GENEROS ============
@@ -221,9 +222,10 @@ model Profile {
   city         City?       @relation(fields: [cityId], references: [id])
   cityId       String?
 
-  socialAccounts   SocialAccount[]
-  categories       ProfileCategory[]
-  campaignProfiles CampaignProfile[]
+  socialAccounts    SocialAccount[]
+  categories        ProfileCategory[]
+  campaignProfiles  CampaignProfile[]
+  contratacionesUgc ContratacionUgc[]
 }
 
 // ============ REDES SOCIALES (ESCALABLE) ============
@@ -239,6 +241,7 @@ model SocialPlatform {
   // Relaciones
   accounts     SocialAccount[]
   serviceTypes ServiceType[]
+  serviciosUgc ServicioUgc[]
 }
 
 model SocialAccount {
@@ -300,6 +303,7 @@ model ServiceType {
   /// Entregas registradas senalando este formato. Solo se rellena en las
   /// entregas: el formato contratado sigue viniendo de ProfileService.
   entregas        CampaignEntrega[]
+  serviciosUgc    ServicioUgc[]
 
   @@unique([name, platformId])
 }
@@ -362,11 +366,14 @@ model Client {
   createdById String
 
   // Relaciones
-  contacts    ClientContact[]
+  contacts          ClientContact[]
   /// Los accesos al portal de esta empresa: uno por contacto, no uno
   /// por empresa. Ver el comentario de ClientUser.
-  clientUsers ClientUser[]
-  campaigns   Campaign[]
+  clientUsers       ClientUser[]
+  campaigns         Campaign[]
+  /// Contenido UGC que la agencia encargo para esta empresa. El cliente
+  /// no lo ve: es gasto de la agencia, no algo que se le cobre.
+  contratacionesUgc ContratacionUgc[]
 }
 
 model ClientContact {
@@ -1092,9 +1099,20 @@ model CampaignEntrega {
 model PagoInfluencer {
   id String @id @default(cuid())
 
-  /// El influencer dentro de la campana. De aqui sale el importe.
-  campaignProfile   CampaignProfile @relation(fields: [campaignProfileId], references: [id], onDelete: Cascade)
-  campaignProfileId String          @unique
+  /// De que es este pago: un influencer dentro de una campana O una
+  /// contratacion UGC, nunca las dos ni ninguna (lo impone un CHECK en
+  /// la migracion `20261221120000_contrataciones_ugc`). De ahi sale el
+  /// importe.
+  ///
+  /// Son dos columnas opcionales y no una tabla de pagos por cada
+  /// origen porque todo lo demas —documentos, abonos, comprobantes,
+  /// avisos a contabilidad— es identico, y contabilidad los paga desde
+  /// la misma pantalla.
+  campaignProfile   CampaignProfile? @relation(fields: [campaignProfileId], references: [id], onDelete: Cascade)
+  campaignProfileId String?          @unique
+
+  contratacionUgc   ContratacionUgc? @relation(fields: [contratacionUgcId], references: [id], onDelete: Cascade)
+  contratacionUgcId String?          @unique
 
   // --- Lo que aporta mercadeo ---
 
@@ -1417,4 +1435,75 @@ model ConsumoApify {
 
   @@index([campaignId, createdAt])
   @@index([createdAt])
+}
+
+/// Un creador UGC contratado por la agencia para un cliente.
+///
+/// No es una campana a proposito: las campanas alimentan el portal del
+/// cliente, las aprobaciones, las metricas y los avisos de entregas, y
+/// el UGC es una inversion de la agencia que el cliente no ve. Bastaria
+/// con olvidar un filtro en una sola de esas consultas para ensenarselo.
+///
+/// El mismo perfil puede contratarse muchas veces, para el mismo cliente
+/// o para otros: cada contratacion es una fila y un pago.
+model ContratacionUgc {
+  id String @id @default(cuid())
+
+  /// Restrict: un perfil con contrataciones es historia de pagos, igual
+  /// que uno que estuvo en una campana.
+  profile   Profile @relation(fields: [profileId], references: [id])
+  profileId String
+
+  /// Restrict: los clientes no se borran desde la app, y la base tampoco
+  /// debe dejar borrar uno con gasto UGC registrado.
+  client   Client @relation(fields: [clientId], references: [id])
+  clientId String
+
+  /// Cuando se contrato. Lo pone el servidor al crearla; es la fecha de
+  /// la carta y la que decide el ano en la pestana General.
+  contratadoEn DateTime @default(now())
+
+  creadoPor   User?   @relation(fields: [creadoPorId], references: [id], onDelete: SetNull)
+  creadoPorId String?
+
+  servicios ServicioUgc[]
+  pago      PagoInfluencer?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([profileId])
+  @@index([contratadoEn])
+}
+
+/// Un formato dentro de una contratacion UGC: que, cuantos y a que precio.
+///
+/// El precio y el nombre se copian al contratar en vez de apuntar al
+/// tarifario: si el creador sube su tarifa o se borra su cuenta, lo que
+/// ya se contrato —y quiza ya se pago— no puede cambiar solo.
+model ServicioUgc {
+  id String @id @default(cuid())
+
+  contratacion   ContratacionUgc @relation(fields: [contratacionId], references: [id], onDelete: Cascade)
+  contratacionId String
+
+  /// La red del formato. Las plataformas nunca se borran en cascada.
+  platform   SocialPlatform @relation(fields: [platformId], references: [id])
+  platformId String
+
+  /// El tipo de formato. Null en los combos, que no salen del tarifario.
+  serviceType   ServiceType? @relation(fields: [serviceTypeId], references: [id])
+  serviceTypeId String?
+
+  /// El nombre tal como se contrato: el del formato o lo que incluye el
+  /// combo.
+  descripcion String
+  esCombo     Boolean @default(false)
+
+  quantity  Int
+  /// Precio unitario, sin margen: el UGC no se le cobra a nadie.
+  basePrice Decimal @db.Decimal(10, 2)
+
+  @@index([contratacionId])
 }

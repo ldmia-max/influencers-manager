@@ -147,4 +147,10 @@ export const ACCIONES = {
   /// Una ejecucion de Apify y lo que costo: el saldo es dinero de la
   /// agencia y la barra del menu solo dice cuanto queda, no en que se fue.
   consumoApify: "apify.consumo",
+  /// Contrataciones UGC: gasto de la agencia por cliente. Se auditan
+  /// alta, cambio de precio y borrado porque mueven dinero que luego
+  /// paga contabilidad.
+  ugcContratado: "ugc.contracted",
+  ugcRepreciado: "ugc.service_price_changed",
+  ugcEliminado: "ugc.deleted",
 } as const;

@@ -11,13 +11,18 @@ import {
   documentosObligatoriosCompletos,
   estadoDePago,
   hipotesis,
+  mesLegible,
   plazoDePago,
+  DIAS_DE_PLAZO,
+  DIAS_DE_PLAZO_UGC,
   reservaMaxima,
   utilidadDe,
   type EstadoPago,
   type Impuestos,
   type TipoPersona,
 } from "@/lib/pagos";
+import { diaEnAgencia } from "@/lib/fechas-agencia";
+import { valorDeServiciosUgc } from "./ugc";
 
 /**
  * Pagos a influencers.
@@ -36,6 +41,12 @@ import {
  *
  * El importe es el COSTE —basePrice—, no el precio con el margen que se
  * le cobra al cliente: al creador se le paga lo que se pacto con el.
+ *
+ * Un pago es de un influencer dentro de una campana O de una
+ * contratacion UGC. Las funciones reciben un solo id —el que va en
+ * /api/pagos/[id]— y averiguan de cual se trata con `resolverOrigen`:
+ * los cuid no se repiten entre tablas, y asi las rutas, los documentos y
+ * los abonos sirven igual para los dos sin duplicar nada.
  */
 
 /** Solo las campanas que ya arrancaron tienen trabajo que pagar. */
@@ -129,7 +140,18 @@ export interface AbonoVista {
 }
 
 export interface PagoVista {
+  /**
+   * El id con el que se opera el pago en /api/pagos/[id]: el del
+   * CampaignProfile o, en un pago UGC, el de la ContratacionUgc. Conserva
+   * el nombre por las muchas pantallas que lo usan como clave.
+   */
   campaignProfileId: string;
+  /** De donde sale el pago. */
+  origen: "CAMPANA" | "UGC";
+  /** Adonde lleva el nombre de la campana: su ficha, o la seccion UGC. */
+  enlace: string;
+  /** Solo en UGC: cuando se contrato. */
+  contratadoEn: string | null;
   influencer: string;
   nombreCompleto: string | null;
   documentoIdentidad: string | null;
@@ -197,6 +219,12 @@ export interface PagoVista {
   fechaDocumento: string | null;
   observaciones: string | null;
 
+  /**
+   * Dias de plazo de este pago desde la cuenta de cobro: 60 en campanas,
+   * 30 en UGC. Viaja con el pago para que la cuenta atras de cada
+   * pantalla no tenga que adivinarlo.
+   */
+  plazo: number;
   /** Dias transcurridos desde la cuenta de cobro, hacia arriba. */
   dias: number | null;
   vence: string | null;
@@ -206,6 +234,9 @@ export interface PagoVista {
 
 export interface GrupoDeCampana {
   campanaId: string;
+  /** Un grupo UGC: un cliente en un mes. No tiene presupuesto. */
+  esUgc: boolean;
+  enlace: string;
   campana: string;
   cliente: string;
   mes: string | null;
@@ -236,7 +267,7 @@ export interface GrupoDeCampana {
   pagos: PagoVista[];
 }
 
-function aVista(cp: Fila): PagoVista {
+function aVista(cp: Fila, diasDePlazo: number = DIAS_DE_PLAZO): PagoVista {
   // Dos cifras distintas y las dos hacen falta: la base es lo que se le
   // paga al influencer; la base mas el margen es lo que ve el cliente y
   // lo que descuenta del presupuesto de la campana.
@@ -257,7 +288,7 @@ function aVista(cp: Fila): PagoVista {
 
   const pago = cp.pago;
   const fecha = pago?.fechaCuentaCobro ?? null;
-  const plazo = plazoDePago(fecha);
+  const plazo = plazoDePago(fecha, new Date(), diasDePlazo);
 
   // El tipo congelado en el pago manda sobre el del perfil: corregir el
   // perfil no debe cambiar solo un pago ya calculado.
@@ -286,6 +317,9 @@ function aVista(cp: Fila): PagoVista {
 
   return {
     campaignProfileId: cp.id,
+    origen: "CAMPANA",
+    enlace: `/campaigns/${cp.campaign.id}`,
+    contratadoEn: null,
     influencer: cp.profile.name,
     nombreCompleto: cp.profile.nombreCompleto,
     documentoIdentidad: cp.profile.numeroDocumento
@@ -350,10 +384,75 @@ function aVista(cp: Fila): PagoVista {
       : null,
     observaciones: pago?.observaciones ?? null,
 
+    plazo: diasDePlazo,
     dias: plazo?.dias ?? null,
     vence: plazo?.vence ?? null,
     avisar: plazo?.avisar ?? false,
     vencido: plazo?.vencido ?? false,
+  };
+}
+
+const SELECCION_UGC = {
+  id: true,
+  contratadoEn: true,
+  profile: SELECCION.profile,
+  client: { select: { id: true, companyName: true } },
+  servicios: { select: { basePrice: true, quantity: true } },
+  pago: SELECCION.pago,
+} as const;
+
+type FilaUgc = Awaited<
+  ReturnType<
+    typeof prisma.contratacionUgc.findMany<{ select: typeof SELECCION_UGC }>
+  >
+>[number];
+
+/**
+ * El pago de una contratacion UGC, en la misma forma que el de campana.
+ *
+ * Se construye pasando por aVista con una fila "como si" fuera de
+ * campana, en vez de repetir sus cien lineas: estado, impuestos, plazo y
+ * saldo tienen que calcularse exactamente igual, y dos copias de esa
+ * logica acabarian discrepando. Lo que cambia se pisa despues:
+ *
+ * - Sin margen: el cliente no paga el UGC, asi que su "precio" es el
+ *   coste y la agencia no se queda nada.
+ * - Siempre persona natural, sea cual sea el tipo del perfil: es como
+ *   se contrata el UGC.
+ * - Se agrupa por cliente y mes, que es la "campana" de contabilidad.
+ * - 30 dias de plazo desde la cuenta de cobro, no 60.
+ */
+function aVistaUgc(c: FilaUgc): PagoVista {
+  const base = valorDeServiciosUgc(c.servicios);
+  const periodo = diaEnAgencia(c.contratadoEn).slice(0, 7);
+  const [anio, mes] = periodo.split("-").map(Number);
+
+  const comoCampana = {
+    id: c.id,
+    profile: { ...c.profile, tipoPersona: "NATURAL" as const },
+    campaign: {
+      id: `ugc-${c.client.id}-${periodo}`,
+      name: `UGC · ${mesLegible(periodo)}`,
+      status: "ACTIVE" as const,
+      budget: 0,
+      // Margen cero: precioCliente sale igual a la base.
+      markupPercentage: 0,
+      startDate: c.contratadoEn,
+      mes,
+      anio,
+      client: c.client,
+    },
+    platforms: [{ services: [{ basePrice: base, quantity: 1 }] }],
+    // El tipo congelado en el pago no manda aqui: UGC es siempre natural.
+    pago: c.pago ? { ...c.pago, tipoPersona: "NATURAL" as const } : null,
+  } as unknown as Fila;
+
+  return {
+    ...aVista(comoCampana, DIAS_DE_PLAZO_UGC),
+    origen: "UGC",
+    enlace: `/ugc?pestana=pagos&cliente=${c.client.id}`,
+    contratadoEn: c.contratadoEn.toISOString(),
+    utilidad: 0,
   };
 }
 
@@ -374,8 +473,14 @@ export async function listarPagos(filtros: {
   estado?: EstadoPago;
   soloVencidos?: boolean;
   texto?: string;
+  /** Solo los de campanas o solo los UGC. Sin el, los dos. */
+  origen?: "CAMPANA" | "UGC";
 }): Promise<PagoVista[]> {
-  const filas = await prisma.campaignProfile.findMany({
+  // Una campana concreta no tiene pagos UGC, y al reves.
+  const conCampanas = filtros.origen !== "UGC";
+  const conUgc = filtros.origen !== "CAMPANA" && !filtros.campaignId;
+
+  const filas = !conCampanas ? [] : await prisma.campaignProfile.findMany({
     where: {
       status: "APPROVED",
       participacion: "ACTIVO",
@@ -408,11 +513,38 @@ export async function listarPagos(filtros: {
     orderBy: [{ campaign: { createdAt: "desc" } }, { createdAt: "asc" }],
   });
 
+  // Toda contratacion UGC se paga: no hay aprobacion del cliente ni
+  // retiro que la deje fuera.
+  const filasUgc = !conUgc ? [] : await prisma.contratacionUgc.findMany({
+    where: {
+      ...(filtros.clientId && { clientId: filtros.clientId }),
+      ...(filtros.profileId && { profileId: filtros.profileId }),
+      ...(filtros.texto && {
+        OR: [
+          { profile: { name: { contains: filtros.texto, mode: "insensitive" } } },
+          {
+            profile: {
+              nombreCompleto: { contains: filtros.texto, mode: "insensitive" },
+            },
+          },
+          {
+            client: {
+              companyName: { contains: filtros.texto, mode: "insensitive" },
+            },
+          },
+        ],
+      }),
+    },
+    select: SELECCION_UGC,
+    orderBy: [{ contratadoEn: "desc" }, { id: "desc" }],
+  });
+
   // El mes, el estado y el vencimiento son calculados, asi que se
   // filtran aqui y no en SQL: son los mismos que se pintan, de modo que
   // la lista y los filtros no pueden discrepar.
-  return filas
-    .map(aVista)
+  // Con flecha y no `map(aVista)`: map pasa el indice como segundo
+  // argumento, y aVista lo tomaria como los dias de plazo.
+  return [...filas.map((f) => aVista(f)), ...filasUgc.map((f) => aVistaUgc(f))]
     .filter((p) => !filtros.mes || p.mesCampana === filtros.mes)
     .filter((p) => !filtros.estado || p.estado === filtros.estado)
     .filter((p) => !filtros.soloVencidos || p.vencido);
@@ -437,6 +569,8 @@ export function agruparPorCampana(pagos: PagoVista[]): GrupoDeCampana[] {
       const primera = filas[0];
       return {
         campanaId: primera.campanaId,
+        esUgc: primera.origen === "UGC",
+        enlace: primera.enlace,
         campana: primera.campana,
         cliente: primera.cliente,
         mes: primera.mesCampana,
@@ -469,15 +603,30 @@ export async function presupuestosDeCampanas(
   return new Map(campanas.map((c) => [c.id, Number(c.budget)]));
 }
 
-/** El pago de un influencer en una campana. */
+/** El pago de un influencer en una campana o de una contratacion UGC. */
 export async function obtenerPago(campaignProfileId: string): Promise<PagoVista> {
   const cp = await prisma.campaignProfile.findUnique({
     where: { id: campaignProfileId },
     select: SELECCION,
   });
-  if (!cp) throw new NotFoundError("Influencer no encontrado en la campaña");
-  return aVista(cp);
+  if (cp) return aVista(cp);
+
+  const ugc = await prisma.contratacionUgc.findUnique({
+    where: { id: campaignProfileId },
+    select: SELECCION_UGC,
+  });
+  if (ugc) return aVistaUgc(ugc);
+
+  throw new NotFoundError("Pago no encontrado");
 }
+
+/**
+ * Con que columna se busca el PagoInfluencer de este id.
+ *
+ * Es lo que va en cada `where` y cada `create` del pago: sin esto, todas
+ * las funciones de abajo tendrian dos ramas casi iguales.
+ */
+type Clave = { campaignProfileId: string } | { contratacionUgcId: string };
 
 /**
  * El pago, si esta listo para avisar a contabilidad.
@@ -514,15 +663,25 @@ export async function marcarAvisoDePagoEnviado(
   campaignProfileId: string
 ): Promise<Date> {
   const ahora = new Date();
+  const { clave } = await asegurarPago(campaignProfileId);
   await prisma.pagoInfluencer.update({
-    where: { campaignProfileId },
+    where: clave,
     data: { avisoPagoEnviadoEn: ahora },
   });
   return ahora;
 }
 
-/** El registro existe solo cuando alguien aporta el primer dato. */
-async function asegurarPago(campaignProfileId: string) {
+/**
+ * Comprueba que hay algo que pagar detras de este id y dice como
+ * encontrar su pago.
+ *
+ * El registro existe solo cuando alguien aporta el primer dato.
+ */
+async function asegurarPago(campaignProfileId: string): Promise<{
+  clave: Clave;
+  profileId: string;
+  esUgc: boolean;
+}> {
   const cp = await prisma.campaignProfile.findUnique({
     where: { id: campaignProfileId },
     select: {
@@ -533,7 +692,18 @@ async function asegurarPago(campaignProfileId: string) {
       campaign: { select: { status: true } },
     },
   });
-  if (!cp) throw new NotFoundError("Influencer no encontrado en la campaña");
+  if (!cp) {
+    const ugc = await prisma.contratacionUgc.findUnique({
+      where: { id: campaignProfileId },
+      select: { id: true, profileId: true },
+    });
+    if (!ugc) throw new NotFoundError("Pago no encontrado");
+    return {
+      clave: { contratacionUgcId: ugc.id },
+      profileId: ugc.profileId,
+      esUgc: true,
+    };
+  }
 
   if (
     !ESTADOS_PAGABLES.includes(
@@ -549,7 +719,20 @@ async function asegurarPago(campaignProfileId: string) {
       "Solo se paga a quien el cliente aprobó y sigue contratado."
     );
   }
-  return cp;
+  return {
+    clave: { campaignProfileId: cp.id },
+    profileId: cp.profileId,
+    esUgc: false,
+  };
+}
+
+/** El UGC se contrata siempre como persona natural. */
+function exigirNaturalEnUgc(esUgc: boolean, tipo: TipoPersona | null | undefined) {
+  if (esUgc && tipo && tipo !== "NATURAL") {
+    throw new ValidationError(
+      "Las contrataciones UGC se facturan siempre como persona natural."
+    );
+  }
 }
 
 /**
@@ -569,12 +752,13 @@ export async function guardarDocumentacionDePago(
     observaciones?: string | null;
   }
 ) {
-  await asegurarPago(campaignProfileId);
+  const { clave, esUgc } = await asegurarPago(campaignProfileId);
+  exigirNaturalEnUgc(esUgc, datos.tipoPersona);
 
   // Lo que habia antes en los huecos que se tocan: si se quita o se
   // reemplaza, el archivo viejo deja de servir y se borra del disco.
   const previo = await prisma.pagoInfluencer.findUnique({
-    where: { campaignProfileId },
+    where: clave,
     select: {
       cuentaCobroUrl: true,
       certificadoUrl: true,
@@ -625,8 +809,8 @@ export async function guardarDocumentacionDePago(
   };
 
   await prisma.pagoInfluencer.upsert({
-    where: { campaignProfileId },
-    create: { campaignProfileId, ...campos },
+    where: clave,
+    create: { ...clave, ...campos },
     update: campos,
   });
 
@@ -703,13 +887,13 @@ export async function agregarOtroDocumento(
   campaignProfileId: string,
   documento: { url: string; nombre: string }
 ) {
-  await asegurarPago(campaignProfileId);
+  const { clave } = await asegurarPago(campaignProfileId);
 
   // El pago puede no existir todavia: un influencer sin documentacion
   // no tiene fila hasta que se le cuelga algo.
   const pago = await prisma.pagoInfluencer.upsert({
-    where: { campaignProfileId },
-    create: { campaignProfileId },
+    where: clave,
+    create: { ...clave },
     update: {},
     select: { id: true },
   });
@@ -738,10 +922,10 @@ export async function quitarOtroDocumento(
   campaignProfileId: string,
   documentoId: string
 ) {
-  await asegurarPago(campaignProfileId);
+  const { clave } = await asegurarPago(campaignProfileId);
 
   const documento = await prisma.pagoDocumento.findFirst({
-    where: { id: documentoId, pago: { campaignProfileId } },
+    where: { id: documentoId, pago: clave },
     select: { id: true, url: true },
   });
 
@@ -779,7 +963,8 @@ export async function registrarPagoEnContabilidad(
     loPagaElCliente?: boolean;
   }
 ) {
-  const cp = await asegurarPago(campaignProfileId);
+  const { clave, profileId, esUgc } = await asegurarPago(campaignProfileId);
+  exigirNaturalEnUgc(esUgc, datos.tipoPersona);
 
   // Pagado, el registro queda cerrado: cambiar el ajuste o el tipo
   // despues recalcularia el saldo y un influencer ya pagado volveria a
@@ -791,7 +976,7 @@ export async function registrarPagoEnContabilidad(
   }
 
   const pago = await prisma.pagoInfluencer.findUnique({
-    where: { campaignProfileId },
+    where: clave,
     select: {
       cuentaCobroUrl: true,
       fechaCuentaCobro: true,
@@ -813,7 +998,7 @@ export async function registrarPagoEnContabilidad(
     }
     if (!(datos.fechaCuentaCobro ?? pago.fechaCuentaCobro)) {
       throw new ValidationError(
-        "Falta la fecha de la cuenta de cobro: desde ella corren los 60 días."
+        "Falta la fecha de la cuenta de cobro: desde ella corre el plazo de pago."
       );
     }
   }
@@ -846,16 +1031,18 @@ export async function registrarPagoEnContabilidad(
   };
 
   await prisma.pagoInfluencer.upsert({
-    where: { campaignProfileId },
-    create: { campaignProfileId, ...campos },
+    where: clave,
+    create: { ...clave, ...campos },
     update: campos,
   });
 
   // Confirmar el tipo lo deja verificado en el perfil: contabilidad lo
   // comprueba con el RUT, y en la siguiente campana ya no hay que pedirlo.
-  if (datos.tipoPersona) {
+  // En UGC no: ahi el tipo es natural por como se contrata, no porque
+  // nadie haya mirado el RUT, y marcarlo pisaria lo que diga el perfil.
+  if (datos.tipoPersona && !esUgc) {
     await prisma.profile.update({
-      where: { id: cp.profileId },
+      where: { id: profileId },
       data: { tipoPersona: datos.tipoPersona, tipoPersonaVerificado: true },
     });
   }
@@ -874,7 +1061,7 @@ export async function registrarAbono(
   },
   usuarioId: string
 ) {
-  await asegurarPago(campaignProfileId);
+  const { clave } = await asegurarPago(campaignProfileId);
 
   if (!Number.isFinite(datos.valor) || datos.valor <= 0) {
     throw new ValidationError("El valor del abono debe ser mayor que cero");
@@ -891,7 +1078,7 @@ export async function registrarAbono(
   // El pago tiene que existir: se abona contra algo registrado, no
   // contra un influencer del que todavia no se sabe nada.
   const pago = await prisma.pagoInfluencer.findUnique({
-    where: { campaignProfileId },
+    where: clave,
     select: { id: true },
   });
   if (!pago) {
@@ -956,11 +1143,16 @@ export async function eliminarAbono(campaignProfileId: string, abonoId: string) 
 
   const abono = await prisma.abonoPago.findUnique({
     where: { id: abonoId },
-    select: { pago: { select: { campaignProfileId: true } } },
+    select: {
+      pago: { select: { campaignProfileId: true, contratacionUgcId: true } },
+    },
   });
   if (!abono) throw new NotFoundError("Abono no encontrado");
   // Que el abono sea de ESTE pago, y no de otro cuyo id alguien adivino.
-  if (abono.pago.campaignProfileId !== campaignProfileId) {
+  const deEstePago =
+    abono.pago.campaignProfileId === campaignProfileId ||
+    abono.pago.contratacionUgcId === campaignProfileId;
+  if (!deEstePago) {
     throw new ValidationError("Ese abono no pertenece a este pago");
   }
 

@@ -39,14 +39,22 @@ const SIN_TIPO = "__sin__";
  * plazo y el saldo son calculados, asi que se pinta el pago tal como lo
  * devuelve el servidor ya recalculado. Recargar devolvia la ficha a la
  * pestana General, y `router.refresh()` no repinta en produccion.
+ *
+ * La misma tabla sirve a la pestana Pagos de UGC (`modo="ugc"`), con
+ * tres diferencias: no hay columna Influencer —el nombre completo, que
+ * es a quien se le paga, va primero—, hay una columna Cliente porque
+ * cada fila es una contratacion para uno, y el tipo de persona no se
+ * elige: el UGC se factura siempre como persona natural.
  */
 export function PagosCampana({
   pagos: pagosDelServidor,
   puedeEditar,
   puedeAvisar = puedeEditar,
+  modo = "campana",
 }: {
   pagos: PagoVista[];
   puedeEditar: boolean;
+  modo?: "campana" | "ugc";
   /**
    * Avisar a contabilidad no edita nada del pago, asi que no espera a
    * que la campana este En proceso: los papeles suelen completarse
@@ -68,6 +76,7 @@ export function PagosCampana({
   const pagos = pagosDelServidor.map(
     (p) => actualizados[p.campaignProfileId] ?? p
   );
+  const esUgc = modo === "ugc";
   const actualizar = (p: PagoVista) =>
     setActualizados((a) => ({ ...a, [p.campaignProfileId]: p }));
 
@@ -141,14 +150,20 @@ export function PagosCampana({
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-        <CardTitle className="text-base">Pagos a influencers</CardTitle>
+        <CardTitle className="text-base">
+          {esUgc ? "Pagos UGC" : "Pagos a influencers"}
+        </CardTitle>
         <span className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-gray-500">
           <span title="Lo pactado con los influencers, sin el margen del cliente">
-            Coste influencers <Dinero valor={coste} destacado />
+            {esUgc ? "Coste UGC" : "Coste influencers"}{" "}
+            <Dinero valor={coste} destacado />
           </span>
-          <span title="Lo que descuenta del presupuesto: el precio que vio el cliente, con el margen">
-            Consumido del presupuesto <Dinero valor={consumido} destacado />
-          </span>
+          {/* El UGC no descuenta de ningun presupuesto: lo paga la agencia. */}
+          {!esUgc && (
+            <span title="Lo que descuenta del presupuesto: el precio que vio el cliente, con el margen">
+              Consumido del presupuesto <Dinero valor={consumido} destacado />
+            </span>
+          )}
           <span title="Lo que hay que tener reservado, con IVA donde aplica">
             A reservar <Dinero valor={reserva} destacado />
           </span>
@@ -172,7 +187,9 @@ export function PagosCampana({
 
         {pagos.length === 0 ? (
           <p className="py-6 text-center text-sm text-gray-500">
-            No hay influencers aprobados y contratados en esta campaña.
+            {esUgc
+              ? "No hay contrataciones UGC con esos filtros."
+              : "No hay influencers aprobados y contratados en esta campaña."}
           </p>
         ) : (
           <>
@@ -195,8 +212,11 @@ export function PagosCampana({
               <table className="w-full min-w-[76rem] text-xs">
                 <thead>
                   <tr className="text-left text-gray-500">
-                    <th className="px-2 py-1 font-medium">Influencer</th>
+                    {!esUgc && (
+                      <th className="px-2 py-1 font-medium">Influencer</th>
+                    )}
                     <th className="px-2 py-1 font-medium">Nombre completo</th>
+                    {esUgc && <th className="px-2 py-1 font-medium">Cliente</th>}
                     <th className="px-2 py-1 font-medium">Cómo factura</th>
                     <th className="px-2 py-1 text-right font-medium">
                       Precio base
@@ -219,12 +239,25 @@ export function PagosCampana({
                         p.estado === "PAGADO" ? "bg-sky-50" : "odd:bg-marca/5"
                       }`}
                     >
-                      <td className="px-2 py-2">
-                        <p className="font-medium text-gray-900">{p.influencer}</p>
-                      </td>
+                      {!esUgc && (
+                        <td className="px-2 py-2">
+                          <p className="font-medium text-gray-900">{p.influencer}</p>
+                        </td>
+                      )}
                       <td className="px-2 py-2">
                         {p.nombreCompleto ? (
-                          <p className="text-gray-900">{p.nombreCompleto}</p>
+                          <p className={esUgc ? "font-medium text-gray-900" : "text-gray-900"}>
+                            {p.nombreCompleto}
+                          </p>
+                        ) : esUgc ? (
+                          // Sin columna Influencer, "sin registrar" a secas
+                          // no diria a quien se le debe: el nombre del
+                          // perfil queda como pista hasta que llegue el
+                          // nombre completo.
+                          <p className="text-gray-400">
+                            sin registrar ·{" "}
+                            <span className="text-gray-600">{p.influencer}</span>
+                          </p>
                         ) : (
                           <p className="text-gray-400">sin registrar</p>
                         )}
@@ -234,8 +267,25 @@ export function PagosCampana({
                           </p>
                         )}
                       </td>
+                      {esUgc && (
+                        <td className="px-2 py-2">
+                          <p className="text-gray-900">{p.cliente}</p>
+                          {/* El mismo creador y cliente pueden repetirse:
+                              la fecha distingue una contratacion de otra. */}
+                          {p.contratadoEn && (
+                            <p className="text-[11px] text-gray-400">
+                              contratado el{" "}
+                              {new Date(p.contratadoEn).toLocaleDateString("es-CO", {
+                                timeZone: "America/Bogota",
+                              })}
+                            </p>
+                          )}
+                        </td>
+                      )}
                       <td className="px-2 py-2">
-                        {editando === p.campaignProfileId ? (
+                        {esUgc ? (
+                          <p className="text-gray-900">Persona natural</p>
+                        ) : editando === p.campaignProfileId ? (
                           <Select
                             value={borrador.tipo}
                             onValueChange={(v) =>
@@ -347,6 +397,7 @@ export function PagosCampana({
                       <td className="px-2 py-2 text-center">
                         <Vencimiento
                           dias={p.dias}
+                          plazo={p.plazo}
                           pagado={p.estado === "PAGADO"}
                         />
                       </td>
@@ -392,10 +443,13 @@ export function PagosCampana({
                                 onClick={() =>
                                   guardar(p.campaignProfileId, {
                                     fechaCuentaCobro: borrador.fecha || null,
-                                    tipoPersona:
-                                      borrador.tipo === SIN_TIPO
-                                        ? null
-                                        : borrador.tipo,
+                                    // En UGC el tipo no se elige: es natural.
+                                    ...(!esUgc && {
+                                      tipoPersona:
+                                        borrador.tipo === SIN_TIPO
+                                          ? null
+                                          : borrador.tipo,
+                                    }),
                                     observaciones: borrador.observaciones || null,
                                   })
                                 }
@@ -418,7 +472,11 @@ export function PagosCampana({
                           ) : (
                             <button
                               type="button"
-                              title="Editar fecha, tipo y observaciones"
+                              title={
+                                esUgc
+                                  ? "Editar fecha y observaciones"
+                                  : "Editar fecha, tipo y observaciones"
+                              }
                               className="text-gray-400 hover:text-violet-700"
                               onClick={() => {
                                 setBorrador({
@@ -457,9 +515,9 @@ export function PagosCampana({
             </div>
 
             <p className="text-[11px] text-gray-500">
-              El contratado sale de los formatos de la campaña, sin el margen del
-              cliente. Los impuestos y el valor final los calcula y los registra
-              contabilidad en su pantalla de Pagos.
+              {esUgc
+                ? "Una fila por contratación, aunque el creador o el cliente se repitan. El valor sale de los formatos contratados, sin margen. Los impuestos y el valor final los calcula y los registra contabilidad en su pantalla de Pagos."
+                : "El contratado sale de los formatos de la campaña, sin el margen del cliente. Los impuestos y el valor final los calcula y los registra contabilidad en su pantalla de Pagos."}
             </p>
           </>
         )}

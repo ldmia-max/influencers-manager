@@ -5,7 +5,6 @@ import { Badge } from "@/components/ui/badge";
 import { formatNumber } from "@/lib/format";
 import {
   COLOR_PAGO,
-  DIAS_DE_PLAZO,
   ETIQUETA_PAGO,
   type EstadoPago,
 } from "@/lib/pagos";
@@ -44,7 +43,8 @@ export function Dinero({
 }
 
 /**
- * Los dias que faltan para cumplir los 60 desde la cuenta de cobro.
+ * Los dias que faltan para cumplir el plazo desde la cuenta de cobro:
+ * 60 en campanas, 30 en UGC.
  * Cuenta hacia abajo; la hoja contaba hacia arriba y obligaba a restar
  * de cabeza.
  *
@@ -54,9 +54,12 @@ export function Dinero({
  */
 export function Vencimiento({
   dias,
+  plazo,
   pagado,
 }: {
   dias: number | null;
+  /** Dias de plazo del pago (PagoVista.plazo). */
+  plazo: number;
   pagado: boolean;
 }) {
   if (dias === null) return <span className="text-gray-300">—</span>;
@@ -64,7 +67,7 @@ export function Vencimiento({
   // Pagado, la cuenta atras ya no dice nada.
   if (pagado) return <span className="text-gray-300">—</span>;
 
-  const restantes = DIAS_DE_PLAZO - dias;
+  const restantes = plazo - dias;
   const texto =
     restantes === 0
       ? "Vence hoy"

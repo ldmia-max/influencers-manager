@@ -34,6 +34,7 @@ const NAV: { href: string; label: string; icon: string; recurso: Recurso | null 
   { href: "/clients", label: "Clientes", icon: "building", recurso: "clientes" },
   { href: "/campaigns", label: "Campañas", icon: "megaphone", recurso: "campanas" },
   { href: "/briefs", label: "Briefs", icon: "file-text", recurso: "briefs" },
+  { href: "/ugc", label: "UGC", icon: "video", recurso: "ugc" },
   { href: "/pagos", label: "Pagos", icon: "wallet", recurso: "pagos" },
 ];
 
@@ -153,6 +154,11 @@ export function NavIcon({ name }: { name: string }) {
     tag: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+      </svg>
+    ),
+    video: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
       </svg>
     ),
     wallet: (

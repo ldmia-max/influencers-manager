@@ -79,6 +79,9 @@ async function Listado({
   // que girar a los influencers tiene que caber dentro, siempre.
   const presupuestos = await presupuestosDeCampanas(grupos.map((g) => g.campanaId));
   for (const g of grupos) {
+    // El UGC no tiene presupuesto: lo paga la agencia, no sale de lo
+    // que contrato el cliente. Sus columnas de presupuesto van vacias.
+    if (g.esUgc) continue;
     g.presupuesto = presupuestos.get(g.campanaId) ?? 0;
     g.disponible = g.presupuesto - g.consumido;
     g.excedido = g.presupuesto > 0 && g.aPagar >= g.presupuesto;
@@ -134,7 +137,8 @@ async function Listado({
 
       <p className="text-[11px] text-gray-500">
         El precio es lo pactado con el influencer, sin el 43% que se le carga
-        al cliente. Los impuestos se calculan según cómo factura cada uno:
+        al cliente. Las filas UGC son contenido que paga la agencia: no tienen
+        presupuesto de campaña y se facturan siempre como persona natural. Los impuestos se calculan según cómo factura cada uno:
         natural sin IVA y 10% de retención, jurídica con IVA del 19% y 11% de
         retención, los dos sobre la base. El reteiva no aplica.
       </p>

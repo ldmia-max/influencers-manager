@@ -58,6 +58,9 @@ const ETIQUETAS_ACTUALES: Record<Accion, string> = {
   "campaign.influencer_discarded": "Influencer descartado",
   "campaign.review_link_resent": "Enlace de revisión reenviado",
   "apify.consumo": "Consumo de Apify",
+  "ugc.contracted": "Contratación UGC",
+  "ugc.service_price_changed": "Precio UGC cambiado",
+  "ugc.deleted": "Contratación UGC eliminada",
 };
 
 /** Acciones que ya no se registran pero siguen en el historial. */

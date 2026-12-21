@@ -19,13 +19,23 @@ import { MESES_DEL_ANO } from "./campaign-utils";
 export const DIAS_DE_PLAZO = 60;
 
 /**
- * Desde que dia se avisa.
+ * Dias de plazo de un pago UGC: la mitad que en campanas.
  *
- * En la hoja lo pintaban a mano a partir del 50 y se les escapaban
- * filas: estaban marcados el 51, 63, 64, 66 y 72, pero no el 65, el 71
- * ni el 73. Calculado, no se escapa ninguno.
+ * Es un acuerdo distinto con el creador —contenido por encargo que paga
+ * la agencia— y por eso un plazo propio y no el de campanas.
  */
-export const DIAS_PARA_AVISAR = 50;
+export const DIAS_DE_PLAZO_UGC = 30;
+
+/**
+ * Cuantos dias antes de vencer se avisa.
+ *
+ * En la hoja lo pintaban a mano a partir del dia 50 y se les escapaban
+ * filas: estaban marcados el 51, 63, 64, 66 y 72, pero no el 65, el 71
+ * ni el 73. Calculado, no se escapa ninguno. Se cuenta hacia atras desde
+ * el vencimiento y no como "dia 50" para que valga igual con el plazo de
+ * 60 de campanas que con el de 30 del UGC.
+ */
+export const DIAS_DE_AVISO_ANTES = 10;
 
 export type TipoPersona = "NATURAL" | "JURIDICA";
 
@@ -259,11 +269,11 @@ export interface Plazo {
    * este se queda para el aviso y para ordenar la tabla.
    */
   dias: number;
-  /** El dia en que se cumplen los 60, "YYYY-MM-DD". */
+  /** El dia en que se cumple el plazo, "YYYY-MM-DD". */
   vence: string;
-  /** Desde el dia 50: hay que pagar pronto. */
+  /** A 10 dias o menos de vencer: hay que pagar pronto. */
   avisar: boolean;
-  /** Pasados los 60. */
+  /** Pasado el plazo. */
   vencido: boolean;
 }
 
@@ -277,7 +287,9 @@ export interface Plazo {
  */
 export function plazoDePago(
   fechaCuentaCobro: string | Date | null,
-  ahora: Date = new Date()
+  ahora: Date = new Date(),
+  /** 60 en campanas (DIAS_DE_PLAZO), 30 en UGC (DIAS_DE_PLAZO_UGC). */
+  diasDePlazo: number = DIAS_DE_PLAZO
 ): Plazo | null {
   if (!fechaCuentaCobro) return null;
 
@@ -285,15 +297,15 @@ export function plazoDePago(
   if (Number.isNaN(desde.getTime())) return null;
 
   const vencimiento = new Date(desde);
-  vencimiento.setDate(vencimiento.getDate() + DIAS_DE_PLAZO);
+  vencimiento.setDate(vencimiento.getDate() + diasDePlazo);
 
   const dias = diasEntre(diaEnAgencia(desde), diaEnAgencia(ahora));
 
   return {
     dias,
     vence: diaEnAgencia(vencimiento),
-    avisar: dias >= DIAS_PARA_AVISAR,
-    vencido: dias > DIAS_DE_PLAZO,
+    avisar: dias >= diasDePlazo - DIAS_DE_AVISO_ANTES,
+    vencido: dias > diasDePlazo,
   };
 }
 
@@ -304,8 +316,14 @@ export function plazoDePago(
  * que conviertan 24h en 2 dias segun a que hora se mire.
  */
 function diasEntre(desde: string, hasta: string): number {
-  const aUtc = (dia: string) =>
-    Date.UTC(...(dia.split("-").map(Number) as [number, number, number]));
+  // Date.UTC cuenta los meses desde 0: pasarle el mes del texto tal cual
+  // (11 para noviembre) leia cada fecha como del mes siguiente, y el
+  // conteo salia con la duracion de otro mes —del 26 de noviembre al 21
+  // de diciembre daba 26 dias en vez de 25—.
+  const aUtc = (dia: string) => {
+    const [anio, mes, d] = dia.split("-").map(Number);
+    return Date.UTC(anio, mes - 1, d);
+  };
   return Math.round((aUtc(hasta) - aUtc(desde)) / (24 * 60 * 60 * 1000));
 }
 

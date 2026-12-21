@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ClientPagination } from "@/components/ui/client-pagination";
 import { formatNumber } from "@/lib/format";
-import { DIAS_DE_PLAZO, mesLegible } from "@/lib/pagos";
+import { mesLegible } from "@/lib/pagos";
 import type { GrupoDeCampana, PagoVista } from "@/data-access/pagos";
 import { Dinero } from "@/components/pagos/piezas";
 import { TablaPagos } from "@/components/pagos/tabla-contabilidad";
@@ -25,7 +25,7 @@ function resuelto(p: PagoVista): boolean {
 }
 
 /**
- * Lo mas urgente arriba: primero los que ya pasaron los 60 dias —el mas
+ * Lo mas urgente arriba: primero los que ya pasaron su plazo —el mas
  * atrasado el primero—, luego por los dias que les quedan, despues los
  * que aun no tienen cuenta de cobro y al final lo ya resuelto.
  */
@@ -35,7 +35,10 @@ function porUrgencia(pagos: PagoVista[]): PagoVista[] {
     const porGrupo = grupo(a) - grupo(b);
     if (porGrupo !== 0) return porGrupo;
     if (grupo(a) === 0) {
-      const porDias = DIAS_DE_PLAZO - a.dias! - (DIAS_DE_PLAZO - b.dias!);
+      // Por lo que le queda a cada uno, no por lo transcurrido: con
+      // plazos de 60 y 30 dias mezclados, el dia 25 de un UGC es mas
+      // urgente que el dia 40 de una campana.
+      const porDias = a.plazo - a.dias! - (b.plazo - b.dias!);
       if (porDias !== 0) return porDias;
     }
     return a.influencer.localeCompare(b.influencer, "es");
@@ -393,7 +396,7 @@ function TablaCampanas({
                 >
                   <td className="px-2 py-2.5">
                     <Link
-                      href={`/campaigns/${g.campanaId}`}
+                      href={g.enlace}
                       prefetch={false}
                       className="font-medium text-gray-900 hover:underline"
                       onClick={(e) => e.stopPropagation()}
@@ -402,15 +405,28 @@ function TablaCampanas({
                     </Link>
                   </td>
                   <td className="px-2 py-2.5">{g.cliente}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">
-                    <Dinero valor={g.presupuesto} destacado />
-                  </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">
-                    <Dinero valor={g.consumido} />
-                  </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">
-                    <Dinero valor={g.disponible} />
-                  </td>
+                  {/* El UGC no descuenta de ningun presupuesto: lo paga
+                      la agencia. Un 0 ahi se leeria como "sin margen". */}
+                  {g.esUgc ? (
+                    <td
+                      colSpan={3}
+                      className="px-2 py-2.5 text-center text-[11px] text-gray-400"
+                    >
+                      UGC · sin presupuesto de campaña
+                    </td>
+                  ) : (
+                    <>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
+                        <Dinero valor={g.presupuesto} destacado />
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
+                        <Dinero valor={g.consumido} />
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
+                        <Dinero valor={g.disponible} />
+                      </td>
+                    </>
+                  )}
                   <td
                     className={`px-2 py-2.5 text-right tabular-nums ${
                       g.excedido ? "font-semibold text-red-600" : ""

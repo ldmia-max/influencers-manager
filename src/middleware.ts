@@ -20,6 +20,7 @@ export const config = {
     "/categories/:path*",
     "/briefs/:path*",
     "/pagos/:path*",
+    "/ugc/:path*",
     "/client-dashboard/:path*",
     "/login",
   ],

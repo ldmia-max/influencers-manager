@@ -309,7 +309,7 @@ function Fila({
         {conCampana && (
           <td className="px-2 py-2">
             <Link
-              href={`/campaigns/${p.campanaId}`}
+              href={p.enlace}
               prefetch={false}
               className="font-medium text-gray-900 hover:underline"
             >
@@ -395,7 +395,7 @@ function Fila({
           )}
         </td>
         <td className="px-2 py-2 text-center">
-          <Vencimiento dias={p.dias} pagado={pagado} />
+          <Vencimiento dias={p.dias} plazo={p.plazo} pagado={pagado} />
         </td>
         <td className="px-2 py-2">
           {p.documento || <span className="text-gray-400">—</span>}

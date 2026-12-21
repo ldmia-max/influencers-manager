@@ -56,6 +56,7 @@ const RUTAS_PRIVADAS = [
   "/categories",
   "/briefs",
   "/pagos",
+  "/ugc",
 ];
 
 /**

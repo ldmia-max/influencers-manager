@@ -59,7 +59,16 @@ export type Recurso =
    * mercadeo, que son quienes lanzan las lecturas y presupuestan su
    * coste; contabilidad no lo necesita para pagar a nadie.
    */
-  | "consumoApify";
+  | "consumoApify"
+  /**
+   * Las contrataciones UGC: contenido que la agencia encarga a un creador
+   * para un cliente y paga de su bolsillo.
+   *
+   * Contabilidad no entra: sus pagos le llegan por /pagos junto a los de
+   * campanas, que es donde paga todo lo demas. Lo que ve aqui —cuanto
+   * invierte la agencia en cada cliente— es una decision de mercadeo.
+   */
+  | "ugc";
 
 export type Accion = "crear" | "leer" | "actualizar" | "borrar";
 
@@ -88,6 +97,7 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     aprobacion: TODAS,
     administracion: TODAS,
     consumoApify: TODAS,
+    ugc: TODAS,
   },
   USER: {
     perfiles: TODAS,
@@ -105,6 +115,9 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     aprobacion: ["actualizar"],
     administracion: [],
     consumoApify: ["leer"],
+    // Mercadeo contrata, y borra solo lo que creo por error: la capa de
+    // datos se niega mientras el pago tenga algo anotado.
+    ugc: TODAS,
   },
   /**
    * Contabilidad solo lee, y solo lo que hace falta para pagar: de que
@@ -127,6 +140,7 @@ const MATRIZ: Record<Rol, Record<Recurso, Accion[]>> = {
     aprobacion: [],
     administracion: [],
     consumoApify: [],
+    ugc: [],
   },
 };
 
@@ -155,6 +169,7 @@ const PROPIEDAD_PARA_ESCRIBIR: Record<Recurso, boolean> = {
   aprobacion: false,
   administracion: false,
   consumoApify: false,
+  ugc: false,
 };
 
 /** Recursos cuyo LISTADO se limita a lo propio cuando el rol no es ADMIN. */
@@ -170,6 +185,7 @@ const PROPIEDAD_PARA_LEER: Record<Recurso, boolean> = {
   aprobacion: false,
   administracion: false,
   consumoApify: false,
+  ugc: false,
 };
 
 export function puede(rol: Rol, recurso: Recurso, accion: Accion): boolean {
