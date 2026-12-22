@@ -52,12 +52,12 @@ import { registrarCifras } from "@/services/entregas";
 import {
   engagementSobreAlcance,
   fundirPiezas,
-  interaccionesDe,
   type CapturaMetrica,
   type CifrasAMano,
   type FuenteDeCifras,
   type Pieza,
   type Publicacion,
+  meGustaDe,
 } from "@/lib/impacto";
 
 // Los tipos viven en @/lib/impacto, que tambien usa el informe; se
@@ -149,6 +149,96 @@ const EN_EVOLUCION: (typeof SERIES)[number]["clave"][] = [
   "comentarios",
 ];
 
+type ClaveDeCifra = (typeof SERIES)[number]["clave"];
+
+/**
+ * El valor de una cifra en una publicacion, tal como lo muestra su
+ * columna en la tabla.
+ *
+ * El unico caso que no es leer el campo es «Me gusta»: una historia o un
+ * directo no tienen me gusta, tienen un unico numero de interacciones
+ * —respuestas y reacciones juntas, lo que su autor ve en su panel—, y la
+ * tabla lo pone en esa columna. La tarjeta de arriba, la curva y los
+ * totales de cada influencer y de cada red leen de aqui, para que todos
+ * sumen exactamente lo que se ve en la columna.
+ */
+function cifraDe(
+  c: {
+    vistas?: number | null;
+    meGusta?: number | null;
+    comentarios?: number | null;
+    compartidos?: number | null;
+    reposteos?: number | null;
+    interacciones?: number | null;
+  },
+  clave: ClaveDeCifra,
+): number | null {
+  if (clave === "meGusta") return meGustaDe(c);
+  return c[clave] ?? null;
+}
+
+/**
+ * Los totales de un grupo de publicaciones —un influencer, una de sus
+ * cuentas o una red entera— y cuantas publicaciones aportan cada uno.
+ * El "con" es lo que distingue un cero medido de una red que no da ese
+ * dato: con cero publicaciones que lo aporten se pinta una raya.
+ */
+interface SumaDeCifras {
+  publicaciones: number;
+  reportadas: number;
+  vistas: number;
+  conVistas: number;
+  meGusta: number;
+  conMeGusta: number;
+  comentarios: number;
+  conComentarios: number;
+  compartidos: number;
+  conCompartidos: number;
+  reposteos: number;
+  conReposteos: number;
+  alcance: number;
+  conAlcance: number;
+}
+
+function sumaVacia(): SumaDeCifras {
+  return {
+    publicaciones: 0,
+    reportadas: 0,
+    vistas: 0,
+    conVistas: 0,
+    meGusta: 0,
+    conMeGusta: 0,
+    comentarios: 0,
+    conComentarios: 0,
+    compartidos: 0,
+    conCompartidos: 0,
+    reposteos: 0,
+    conReposteos: 0,
+    alcance: 0,
+    conAlcance: 0,
+  };
+}
+
+function sumarCifras(suma: SumaDeCifras, c: Pieza) {
+  suma.publicaciones += 1;
+  if (c.origen === "REPORTADA") suma.reportadas += 1;
+  const anadir = (
+    valor: number | null | undefined,
+    clave: "vistas" | "meGusta" | "comentarios" | "compartidos" | "reposteos" | "alcance",
+    con: "conVistas" | "conMeGusta" | "conComentarios" | "conCompartidos" | "conReposteos" | "conAlcance",
+  ) => {
+    if (valor == null) return;
+    suma[clave] += valor;
+    suma[con] += 1;
+  };
+  anadir(c.vistas, "vistas", "conVistas");
+  anadir(cifraDe(c, "meGusta"), "meGusta", "conMeGusta");
+  anadir(c.comentarios, "comentarios", "conComentarios");
+  anadir(c.compartidos, "compartidos", "conCompartidos");
+  anadir(c.reposteos, "reposteos", "conReposteos");
+  anadir(c.alcance, "alcance", "conAlcance");
+}
+
 /**
  * Una cifra agregada, o una raya cuando ninguna de las publicaciones que
  * la componen la publica.
@@ -176,6 +266,82 @@ function Cifra({
     );
   }
   return <>{formatNumber(valor)}</>;
+}
+
+/**
+ * Las cifras sumadas de un influencer o de una red, una por cada columna
+ * de la tabla y en su mismo orden. Cada una es la suma de su columna,
+ * asi que se pueden comprobar a mano.
+ */
+function CifrasDelGrupo({
+  suma,
+  conAlcance,
+  className = "",
+}: {
+  suma: SumaDeCifras;
+  conAlcance: boolean;
+  className?: string;
+}) {
+  const cifras = [
+    {
+      nombre: "Vistas",
+      icono: <Eye className="h-3.5 w-3.5 text-violet-600" />,
+      valor: suma.vistas,
+      con: suma.conVistas,
+      falta: "Esta red no publica el número de vistas para este tipo de contenido",
+    },
+    {
+      nombre: "Me gusta (en historias y directos, sus interacciones)",
+      icono: <Heart className="h-3.5 w-3.5 text-pink-600" />,
+      valor: suma.meGusta,
+      con: suma.conMeGusta,
+      falta: "Ninguna de estas publicaciones tiene me gusta",
+    },
+    {
+      nombre: "Comentarios",
+      icono: <MessageCircle className="h-3.5 w-3.5 text-sky-600" />,
+      valor: suma.comentarios,
+      con: suma.conComentarios,
+      falta: "Esta red no publica el número de comentarios para este contenido",
+    },
+    {
+      nombre: "Compartidos",
+      icono: <Share2 className="h-3.5 w-3.5 text-green-600" />,
+      valor: suma.compartidos,
+      con: suma.conCompartidos,
+      falta: "Ninguna de estas publicaciones tiene compartidos",
+    },
+    {
+      nombre: "Reposteos",
+      icono: <Repeat2 className="h-3.5 w-3.5 text-orange-500" />,
+      valor: suma.reposteos,
+      con: suma.conReposteos,
+      falta: "Ninguna de estas publicaciones tiene reposteos",
+    },
+    ...(conAlcance
+      ? [
+          {
+            nombre: "Alcance",
+            icono: <Users className="h-3.5 w-3.5 text-gray-600" />,
+            valor: suma.alcance,
+            con: suma.conAlcance,
+            falta: "Nadie ha anotado el alcance de estas publicaciones",
+          },
+        ]
+      : []),
+  ];
+  return (
+    <span className={`flex flex-wrap gap-x-4 gap-y-1 ${className}`}>
+      {cifras.map((c) => (
+        <span key={c.nombre} className="flex items-center gap-1" title={c.nombre}>
+          {c.icono}
+          <span className="font-semibold text-gray-900">
+            <Cifra valor={c.valor} cuantasLaDan={c.con} titulo={c.falta} />
+          </span>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function dia(iso: string): string {
@@ -267,10 +433,10 @@ export function MetricasCampana({
       // Si ninguna publicacion da el dato, no se muestra la tarjeta: un
       // cero se leeria como "nadie lo compartio", que es distinto de
       // "esta red no lo publica".
-      const conDato = actuales.filter((c) => c[s.clave] !== null);
+      const conDato = actuales.filter((c) => cifraDe(c, s.clave) !== null);
       return {
         ...s,
-        valor: conDato.reduce((suma, c) => suma + (c[s.clave] ?? 0), 0),
+        valor: conDato.reduce((suma, c) => suma + (cifraDe(c, s.clave) ?? 0), 0),
         disponible: conDato.length > 0,
         cobertura: conDato.length,
       };
@@ -320,7 +486,7 @@ export function MetricasCampana({
       const vivas = [...hasta.values()];
       const fila: Record<string, string | number> = { dia: d.slice(5) };
       for (const s of SERIES) {
-        fila[s.nombre] = vivas.reduce((suma, c) => suma + (c[s.clave] ?? 0), 0);
+        fila[s.nombre] = vivas.reduce((suma, c) => suma + (cifraDe(c, s.clave) ?? 0), 0);
       }
       return fila;
     });
@@ -350,31 +516,20 @@ export function MetricasCampana({
     // comparables entre si —un Reel y un video de TikTok no se miden
     // igual—, asi que se suman para saber quien aporta mas, pero se
     // muestran separados para saber de donde sale ese aporte.
+    //
+    // Cada cifra se suma por separado y cada una cuadra con su columna
+    // de la tabla: el corazon es la columna «Me gusta», no la suma de
+    // todas las interacciones, que con el mismo icono se leia como si
+    // fueran me gusta.
     const detalle = new Map<
       string,
-      {
+      SumaDeCifras & {
         nombre: string;
-        vistas: number;
-        interacciones: number;
-        publicaciones: number;
-        reportadas: number;
-        conVistas: number;
-        conInteracciones: number;
-        comentarios: number;
-        conComentarios: number;
         plataformas: Map<
           string,
-          {
+          SumaDeCifras & {
             plataforma: string;
             username: string;
-            vistas: number;
-            interacciones: number;
-            comentarios: number;
-            conComentarios: number;
-            publicaciones: number;
-            reportadas: number;
-            conVistas: number;
-            conInteracciones: number;
             /**
              * Una fila por publicacion. Es el nivel al que se pregunta
              * "¿cuantos comentarios tuvo ESTA?", y ademas hace cuadrable
@@ -388,113 +543,25 @@ export function MetricasCampana({
       }
     >();
     // Y el total de cada red, sumando a todos los influencers.
-    const plataformas = new Map<
-      string,
-      {
-        plataforma: string;
-        vistas: number;
-        interacciones: number;
-        comentarios: number;
-        conComentarios: number;
-        publicaciones: number;
-        reportadas: number;
-        conVistas: number;
-        conInteracciones: number;
-      }
-    >();
+    const plataformas = new Map<string, SumaDeCifras & { plataforma: string }>();
 
     for (const c of actuales) {
-      // Una story trae un unico numero de interacciones porque su autor
-      // no ve mas: no se puede sumar un desglose que la plataforma no da.
-      // Cuando existe manda sobre la suma, que ahi valdria cero.
-      const interacciones = interaccionesDe(c);
-      const esReportada = c.origen === "REPORTADA" ? 1 : 0;
-      // Cuantas publicaciones aportan cada cifra. Sin esto no se puede
-      // distinguir "no tuvo vistas" de "esta red no las publica": un
-      // carrusel de Instagram no da numero de vistas, y pintar un 0 seria
-      // decir que nadie lo vio.
-      const daVistas = c.vistas !== null ? 1 : 0;
-      const daInteracciones =
-        c.interacciones != null ||
-        c.meGusta !== null ||
-        c.comentarios !== null ||
-        c.compartidos !== null ||
-        c.reposteos != null
-          ? 1
-          : 0;
-      const daComentarios = c.comentarios !== null ? 1 : 0;
-
       const persona =
         detalle.get(c.influencer) ??
-        {
-          nombre: c.influencer,
-          vistas: 0,
-          interacciones: 0,
-          comentarios: 0,
-          conComentarios: 0,
-          publicaciones: 0,
-          reportadas: 0,
-          conVistas: 0,
-          conInteracciones: 0,
-          plataformas: new Map(),
-        };
-      persona.vistas += c.vistas ?? 0;
-      persona.interacciones += interacciones;
-      persona.publicaciones += 1;
-      persona.reportadas += esReportada;
-      persona.conVistas += daVistas;
-      persona.conInteracciones += daInteracciones;
-      persona.comentarios += c.comentarios ?? 0;
-      persona.conComentarios += daComentarios;
+        { ...sumaVacia(), nombre: c.influencer, plataformas: new Map() };
+      sumarCifras(persona, c);
 
       const cuenta =
         persona.plataformas.get(c.plataforma) ??
-        {
-          plataforma: c.plataforma,
-          username: c.username,
-          vistas: 0,
-          interacciones: 0,
-          comentarios: 0,
-          conComentarios: 0,
-          publicaciones: 0,
-          reportadas: 0,
-          conVistas: 0,
-          conInteracciones: 0,
-          piezas: [],
-        };
+        { ...sumaVacia(), plataforma: c.plataforma, username: c.username, piezas: [] };
       cuenta.piezas.push(c);
-      cuenta.vistas += c.vistas ?? 0;
-      cuenta.interacciones += interacciones;
-      cuenta.publicaciones += 1;
-      cuenta.reportadas += esReportada;
-      cuenta.conVistas += daVistas;
-      cuenta.conInteracciones += daInteracciones;
-      cuenta.comentarios += c.comentarios ?? 0;
-      cuenta.conComentarios += daComentarios;
+      sumarCifras(cuenta, c);
       persona.plataformas.set(c.plataforma, cuenta);
       detalle.set(c.influencer, persona);
 
       const red =
-        plataformas.get(c.plataforma) ??
-        {
-          plataforma: c.plataforma,
-          vistas: 0,
-          interacciones: 0,
-          comentarios: 0,
-          conComentarios: 0,
-          publicaciones: 0,
-          reportadas: 0,
-          conVistas: 0,
-          conInteracciones: 0,
-        };
-      red.vistas += c.vistas ?? 0;
-      red.interacciones += interacciones;
-      red.publicaciones += 1;
-      red.reportadas += esReportada;
-      red.conVistas += daVistas;
-      red.conInteracciones += daInteracciones;
-      red.comentarios += c.comentarios ?? 0;
-      red.conComentarios += daComentarios;
+        plataformas.get(c.plataforma) ?? { ...sumaVacia(), plataforma: c.plataforma };
+      sumarCifras(red, c);
       plataformas.set(c.plataforma, red);
     }
 
@@ -945,38 +1012,11 @@ export function MetricasCampana({
                           {r.publicaciones === 1 ? "publicación" : "publicaciones"}
                         </span>
                       </div>
-                      <div className="mt-2 flex gap-4">
-                        <span className="flex items-center gap-1 text-sm">
-                          <Eye className="h-3.5 w-3.5 text-violet-600" />
-                          <span className="font-semibold text-gray-900">
-                            <Cifra
-                              valor={r.vistas}
-                              cuantasLaDan={r.conVistas}
-                              titulo="Esta red no publica el número de vistas para este tipo de contenido"
-                            />
-                          </span>
-                        </span>
-                        <span className="flex items-center gap-1 text-sm">
-                          <Heart className="h-3.5 w-3.5 text-pink-600" />
-                          <span className="font-semibold text-gray-900">
-                            <Cifra
-                              valor={r.interacciones}
-                              cuantasLaDan={r.conInteracciones}
-                              titulo="Ninguna de estas publicaciones expone interacciones"
-                            />
-                          </span>
-                        </span>
-                        <span className="flex items-center gap-1 text-sm">
-                          <MessageCircle className="h-3.5 w-3.5 text-sky-600" />
-                          <span className="font-semibold text-gray-900">
-                            <Cifra
-                              valor={r.comentarios}
-                              cuantasLaDan={r.conComentarios}
-                              titulo="Esta red no publica el número de comentarios para este contenido"
-                            />
-                          </span>
-                        </span>
-                      </div>
+                      <CifrasDelGrupo
+                        suma={r}
+                        conAlcance={hayAlcance}
+                        className="mt-2 text-sm"
+                      />
                       {r.reportadas > 0 && (
                         <p className="mt-1 text-[11px] text-sky-800">
                           {r.reportadas} con cifras reportadas por el creador
@@ -996,6 +1036,7 @@ export function MetricasCampana({
                 <p className="mb-2 text-sm font-medium text-gray-700">
                   Resultado por influencer
                 </p>
+                {mostrarFuente && <LeyendaFuentes />}
                 <div className="space-y-2">
                   {datos.detalle.map((persona, i) => (
                     <div
@@ -1017,38 +1058,11 @@ export function MetricasCampana({
                               : "publicaciones"}
                           </span>
                         </span>
-                        <span className="flex gap-4 text-sm">
-                          <span className="flex items-center gap-1">
-                            <Eye className="h-3.5 w-3.5 text-violet-600" />
-                            <span className="font-semibold text-gray-900">
-                              <Cifra
-                                valor={persona.vistas}
-                                cuantasLaDan={persona.conVistas}
-                                titulo="Esta red no publica el número de vistas para este tipo de contenido"
-                              />
-                            </span>
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Heart className="h-3.5 w-3.5 text-pink-600" />
-                            <span className="font-semibold text-gray-900">
-                              <Cifra
-                                valor={persona.interacciones}
-                                cuantasLaDan={persona.conInteracciones}
-                                titulo="Ninguna de estas publicaciones expone interacciones"
-                              />
-                            </span>
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <MessageCircle className="h-3.5 w-3.5 text-sky-600" />
-                            <span className="font-semibold text-gray-900">
-                              <Cifra
-                                valor={persona.comentarios}
-                                cuantasLaDan={persona.conComentarios}
-                                titulo="Esta red no publica el número de comentarios para este contenido"
-                              />
-                            </span>
-                          </span>
-                        </span>
+                        <CifrasDelGrupo
+                          suma={persona}
+                          conAlcance={hayAlcance}
+                          className="text-sm"
+                        />
                       </div>
 
                       <div className="mt-2 space-y-1 border-t border-dashed border-gray-200 pt-2">
@@ -1758,6 +1772,58 @@ const NOMBRE_CIFRA: Record<string, string> = {
   reposteos: "reposteos",
   interacciones: "interacciones",
 };
+
+/**
+ * Que significa cada color de la columna "Actualizacion". Va una sola
+ * vez, encima de las tablas, y no en un tooltip: quien la necesita es
+ * quien todavia no sabe que el color quiere decir algo.
+ */
+const FUENTES_EXPLICADAS = [
+  {
+    nombre: "Apify",
+    clase: "bg-green-50 text-green-700",
+    significa: "Las cifras las leyó Apify en la fecha indicada.",
+  },
+  {
+    nombre: "A mano",
+    clase: "bg-violet-50 text-violet-700",
+    significa:
+      "Las anotó alguien del equipo. Si después Apify lee menos, se conserva lo anotado hasta que Apify lo supere.",
+  },
+  {
+    nombre: "Sin actualizar",
+    clase: "bg-amber-50 text-amber-800",
+    significa:
+      "Apify no pudo leerla la última vez; debajo va el motivo. Se muestra la última cifra conocida.",
+  },
+  {
+    nombre: "Sin cifras",
+    clase: "bg-gray-100 text-gray-500",
+    significa: "Nunca se ha leído ni anotado ninguna cifra.",
+  },
+] as const;
+
+function LeyendaFuentes() {
+  return (
+    <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50/60 p-3">
+      <p className="mb-2 text-xs font-medium text-gray-600">
+        Columna «Actualización»: de dónde vienen las cifras de cada publicación
+      </p>
+      <ul className="grid gap-x-6 gap-y-1.5 text-[11px] text-gray-600 sm:grid-cols-2">
+        {FUENTES_EXPLICADAS.map((f) => (
+          <li key={f.nombre} className="flex items-start gap-2">
+            <span
+              className={`mt-px inline-block shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-medium ${f.clase}`}
+            >
+              {f.nombre}
+            </span>
+            <span>{f.significa}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
  * De donde salen las cifras de una fila y de cuando son.

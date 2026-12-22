@@ -179,6 +179,22 @@ export type CifrasAMano = {
 };
 
 /**
+ * El «Me gusta» de una publicacion, tal como lo muestra su columna.
+ *
+ * Una historia o un directo no tienen me gusta: tienen un unico numero
+ * de interacciones —respuestas y reacciones juntas, lo que su autor ve
+ * en su panel—, y ese numero ocupa la columna «Me gusta». Impacto (la
+ * tarjeta, la curva, cada influencer y cada red) y el informe leen de
+ * aqui, para que todos sumen exactamente lo que se ve en la columna.
+ */
+export function meGustaDe(c: {
+  interacciones?: number | null;
+  meGusta?: number | null;
+}): number | null {
+  return c.interacciones ?? c.meGusta ?? null;
+}
+
+/**
  * Las interacciones de una publicacion.
  *
  * Una historia trae un unico numero porque su autor no ve mas: no se

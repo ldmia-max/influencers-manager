@@ -13,6 +13,7 @@ import {
   engagementSobreAlcance,
   fundirPiezas,
   interaccionesDe,
+  meGustaDe,
   type CapturaMetrica,
   type Pieza,
   type Publicacion,
@@ -72,9 +73,12 @@ function periodoDe(c: {
 
 /** Suma de una cifra, o null si ninguna pieza la da. */
 function sumar(piezas: Pieza[], clave: "vistas" | "meGusta" | "comentarios" | "compartidos" | "reposteos" | "alcance"): Cifra {
-  const conDato = piezas.filter((p) => p[clave] !== null);
+  // «Me gusta» incluye las interacciones de historias y directos, como
+  // su columna en Impacto: el informe y la pantalla dicen el mismo numero.
+  const valor = (p: Pieza) => (clave === "meGusta" ? meGustaDe(p) : p[clave]);
+  const conDato = piezas.filter((p) => valor(p) !== null);
   if (conDato.length === 0) return null;
-  return conDato.reduce((s, p) => s + (p[clave] ?? 0), 0);
+  return conDato.reduce((s, p) => s + (valor(p) ?? 0), 0);
 }
 
 /**
@@ -342,7 +346,7 @@ export async function datosDelInforme(campaignId: string): Promise<DatosInforme>
           plataforma: p.plataforma,
           vistas: p.vistas,
           alcance: p.alcance,
-          meGusta: p.meGusta,
+          meGusta: meGustaDe(p),
           comentarios: p.comentarios,
           esExtra: p.esExtra,
         })),
